@@ -10,10 +10,17 @@ var lizRoadNetwork = function () {
     // =================
     //  CONFIGURATION
     // =================
+    // Smallest scale denominator for the click and hover tools: at a smaller scale, the user must zoom in
     const ROAD_MIN_SCALE = 50000;
+    // WFS name of the roads layer, used to fill the list of roads
     const ROAD_ROADS_LAYER_NAME = 'roads';
+    // QGIS ID of the edges layer, on which the Lizmap actions are run
     const ROAD_EDGES_LAYER_ID = 'edges_7df8a321_25e8_4a67_9bf8_796e4782e147';
+    // Field of the roads layer used to sort the list of roads
     const ROAD_ORDER_FIELD = 'road_order';
+    // Scale used to zoom on the point found from the references of the mini-dock form:
+    // the closest scale among the scales of the map is used
+    const ROAD_ZOOM_SCALE = 2500;
 
     // Editing rights needed by the user on a line layer to see the buttons
     // "Split a line at a point" and "Merge two lines" in the popup of its features.
@@ -529,9 +536,9 @@ var lizRoadNetwork = function () {
                     // Store the point WKT in a hidden input to be able to use it
                     document.getElementById('rd_point_wkt').value = featureWkt;
 
-                    // Zoom on the geometry center
+                    // Zoom on the point, at the scale of the map closest to ROAD_ZOOM_SCALE
                     const center = feature.getGeometry().flatCoordinates;
-                    lizMap.mainLizmap.map.getView().setCenter(center);
+                    zoomToPoint(center, ROAD_ZOOM_SCALE);
                 } else {
                     // Zoom to the geometry extent for linestrings
                     const extent = feature.getGeometry().getExtent();
@@ -577,6 +584,53 @@ var lizRoadNetwork = function () {
         ROAD_WAIT_FOR_GEOMETRY_IN_EDITING_FORM = false;
     }
 
+    /**
+     * Center the map on the given point and zoom to the scale of the map closest to the given scale.
+     *
+     * The scales of the map are given by the resolutions of the map view, or else by the scales
+     * of the Lizmap project. If none is available, the given scale is used.
+     *
+     * @param {Array<number>} center The coordinates of the point, in the map projection
+     * @param {number} scale The wanted scale denominator, for example 2500 for 1:2500
+     * @return {number} The scale denominator used
+     */
+    function zoomToPoint(center, scale) {
+        const view = lizMap.mainLizmap.map.getView();
+
+        // Ratio between the scale denominator and the resolution of the view,
+        // calculated from the current values to use the same conversion as Lizmap
+        const currentScale = lizMap.mainLizmap.state.map.scaleDenominator;
+        const currentResolution = view.getResolution();
+        if (!currentScale || !currentResolution) {
+            view.setCenter(center);
+            return currentScale;
+        }
+        const scaleByResolution = currentScale / currentResolution;
+
+        // Available scales: from the resolutions of the view, else from the project scales
+        let scales = [];
+        const resolutions = view.getResolutions();
+        if (Array.isArray(resolutions) && resolutions.length) {
+            scales = resolutions.map(resolution => resolution * scaleByResolution);
+        } else if (lizMap.config.options && Array.isArray(lizMap.config.options.mapScales)) {
+            scales = lizMap.config.options.mapScales.map(mapScale => parseFloat(mapScale));
+        }
+        scales = scales.filter(value => !isNaN(value) && value > 0);
+
+        // Closest available scale
+        let targetScale = scale;
+        if (scales.length) {
+            targetScale = scales.reduce((closest, value) => {
+                return Math.abs(value - scale) < Math.abs(closest - scale) ? value : closest;
+            });
+        }
+
+        // Center and zoom the map
+        view.setCenter(center);
+        view.setResolution(targetScale / scaleByResolution);
+
+        return targetScale;
+    }
 
     /**
      * Handle toggle hover button click.

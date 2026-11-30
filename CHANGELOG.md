@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+* **Lizmap**: the button `Center` of the mini-dock zooms on the point, at the scale closest to 1:2,500
+
 ### Fixed
 
 * **Lizmap**: editing an object keeps the offset and side of its data

@@ -67,7 +67,8 @@ This option is not available while the editing form is open.
 
 Type a road, a marker, an abscissa, an offset and a side in the form,
 then click **Centrer** (*Center*). The script runs the action
-`get_road_point_from_reference` and centers the map on the returned point.
+`get_road_point_from_reference` and zooms on the returned point, at the scale of the map
+closest to 1:2,500 (constant `ROAD_ZOOM_SCALE`).
 
 !!! tip
     Click and hover only work at scale 1:50,000 or larger. At a smaller scale,
@@ -242,6 +243,7 @@ Open [road_network.js](../media/road_network.js) and edit the
 | `ROAD_ROADS_LAYER_NAME` | `roads` | WFS name of the `roads` layer |
 | `ROAD_EDGES_LAYER_ID` | `edges_7df8a321_...` | QGIS ID of the `edges` layer |
 | `ROAD_ORDER_FIELD` | `road_order` | Field used to sort the list of roads |
+| `ROAD_ZOOM_SCALE` | `2500` | Scale denominator used to zoom on the point found from the references: the closest scale of the map is used |
 | `ROAD_SPLIT_NEEDED_RIGHTS` | `['createFeature', 'modifyGeometry']` | Editing rights needed on a line layer to display the split button |
 | `ROAD_MERGE_NEEDED_RIGHTS` | `['createFeature', 'modifyGeometry']` | Editing rights needed on a line layer to display the merge button. Add `'deleteFeature'` to also require the right to delete features |
 
