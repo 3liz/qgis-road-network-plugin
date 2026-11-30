@@ -1267,7 +1267,7 @@
   <a href="#5-add-the-files-to-lizmap" class="md-nav__link">
     <span class="md-ellipsis">
       
-        5. Ajouter les fichiers dans Lizmap
+        5. Add the files to Lizmap
       
     </span>
   </a>
@@ -1283,19 +1283,19 @@
   <a href="#translate-the-interface" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Traduire l'interface
+        Translate the interface
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Traduire l&#39;interface">
+    <nav class="md-nav" aria-label="Translate the interface">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
   <a href="#texts-of-the-actions-and-of-the-database" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Textes des actions et de la base de données
+        Texts of the actions and of the database
       
     </span>
   </a>
@@ -1625,7 +1625,7 @@
   <a href="#5-add-the-files-to-lizmap" class="md-nav__link">
     <span class="md-ellipsis">
       
-        5. Ajouter les fichiers dans Lizmap
+        5. Add the files to Lizmap
       
     </span>
   </a>
@@ -1641,19 +1641,19 @@
   <a href="#translate-the-interface" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Traduire l'interface
+        Translate the interface
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Traduire l&#39;interface">
+    <nav class="md-nav" aria-label="Translate the interface">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
   <a href="#texts-of-the-actions-and-of-the-database" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Textes des actions et de la base de données
+        Texts of the actions and of the database
       
     </span>
   </a>
@@ -1798,9 +1798,10 @@ Les valeurs du formulaire sont aussi mises à jour.</p>
 </ul>
 <p>Cette option n'est pas disponible lorsque le formulaire d'édition est ouvert.</p>
 <h4 id="center-the-map-on-references">Centrer la carte sur des références<a class="headerlink" href="#center-the-map-on-references" title="Permanent link">#</a></h4>
-<p>Saisissez une route, un PR, une abscisse, un décalage et un côté dans le formulaire,
-puis cliquez sur <strong>Centrer</strong>. Le script lance l'action
-<code>get_road_point_from_reference</code> et centre la carte sur le point renvoyé.</p>
+<p>Type a road, a marker, an abscissa, an offset and a side in the form,
+then click <strong>Centrer</strong> (<em>Center</em>). The script runs the action
+<code>get_road_point_from_reference</code> and zooms on the returned point, at the scale of the map
+closest to 1:2,500 (constant <code>ROAD_ZOOM_SCALE</code>).</p>
 <div class="admonition tip">
 <p class="admonition-title">Tip</p>
 <p>Le clic et le survol ne fonctionnent qu'à l'échelle 1:50 000 ou plus grande. À une échelle plus petite,
@@ -2032,52 +2033,57 @@ section <code>CONFIGURATION</code> en haut du fichier :</p>
 <td>Champ utilisé pour trier la liste des routes</td>
 </tr>
 <tr>
+<td><code>ROAD_ZOOM_SCALE</code></td>
+<td><code>2500</code></td>
+<td>Scale denominator used to zoom on the point found from the references: the closest scale of the map is used</td>
+</tr>
+<tr>
 <td><code>ROAD_SPLIT_NEEDED_RIGHTS</code></td>
 <td><code>['createFeature', 'modifyGeometry']</code></td>
-<td>Droits d'édition nécessaires sur une couche de lignes pour afficher le bouton de découpe</td>
+<td>Editing rights needed on a line layer to display the split button</td>
 </tr>
 <tr>
 <td><code>ROAD_MERGE_NEEDED_RIGHTS</code></td>
 <td><code>['createFeature', 'modifyGeometry']</code></td>
-<td>Droits d'édition nécessaires sur une couche de lignes pour afficher le bouton de fusion. Ajoutez <code>'deleteFeature'</code> pour exiger aussi le droit de supprimer des entités</td>
+<td>Editing rights needed on a line layer to display the merge button. Add <code>'deleteFeature'</code> to also require the right to delete features</td>
 </tr>
 </tbody>
 </table>
-<p>Les droits d'édition sont les capacités de la couche dans la configuration de l'édition Lizmap :
-<code>createFeature</code> (créer des entités), <code>modifyAttribute</code> (modifier les attributs),
-<code>modifyGeometry</code> (modifier la géométrie) et <code>deleteFeature</code> (supprimer des entités).</p>
-<p>Ne modifiez pas le code situé sous le commentaire <code>END CONFIGURATION</code>.</p>
-<h3 id="5-add-the-files-to-lizmap">5. Ajouter les fichiers dans Lizmap<a class="headerlink" href="#5-add-the-files-to-lizmap" title="Permanent link">#</a></h3>
-<p>Suivez la documentation de Lizmap :
+<p>The editing rights are the capabilities of the layer in the Lizmap editing configuration:
+<code>createFeature</code> (create features), <code>modifyAttribute</code> (modify the attributes),
+<code>modifyGeometry</code> (modify the geometry) and <code>deleteFeature</code> (delete features).</p>
+<p>Do not edit the code below the <code>END CONFIGURATION</code> comment.</p>
+<h3 id="5-add-the-files-to-lizmap">5. Add the files to Lizmap<a class="headerlink" href="#5-add-the-files-to-lizmap" title="Permanent link">#</a></h3>
+<p>Follow the Lizmap documentation:
 <a href="https://docs.lizmap.com/current/en/publish/customization/javascript.html">Adding your own JavaScript</a>.</p>
 <ol>
-<li>Autorisez le JavaScript pour le répertoire dans l'administration de Lizmap
-   (<em>Autoriser les thèmes/codes JavaScript pour ce répertoire</em>).</li>
-<li>Copiez <a href="../../media/road_network.js">road_network.js</a>,
-   <a href="../../media/road_network.css">road_network.css</a> et
-   <a href="../../media/road_network.csv">road_network.csv</a> dans le dossier du répertoire :<ul>
-<li><code>media/js/&lt;project_name&gt;/</code> pour utiliser les outils dans un seul projet,</li>
-<li><code>media/js/default/</code> pour les utiliser dans tous les projets du répertoire.</li>
+<li>Allow JavaScript for the repository in the Lizmap administration
+   (<em>Allow themes/JavaScript codes for this repository</em>).</li>
+<li>Copy <a href="../../media/road_network.js">road_network.js</a>,
+   <a href="../../media/road_network.css">road_network.css</a> and
+   <a href="../../media/road_network.csv">road_network.csv</a> into the repository folder:<ul>
+<li><code>media/js/&lt;project_name&gt;/</code> to use the tools in one project,</li>
+<li><code>media/js/default/</code> to use them in all projects of the repository.</li>
 </ul>
 </li>
-<li>Rechargez la carte dans le navigateur.</li>
+<li>Reload the map in the browser.</li>
 </ol>
-<h2 id="translate-the-interface">Traduire l'interface<a class="headerlink" href="#translate-the-interface" title="Permanent link">#</a></h2>
-<p>Les textes de l'interface sont écrits en anglais dans le script.
-Les traductions sont stockées dans un fichier CSV situé à côté du script.
-Ce fichier a le même nom que le script, avec l'extension <code>.csv</code> :
-<code>road_network.csv</code> pour <code>road_network.js</code>.</p>
-<p>Au chargement de la carte, le script :</p>
+<h2 id="translate-the-interface">Translate the interface<a class="headerlink" href="#translate-the-interface" title="Permanent link">#</a></h2>
+<p>The texts of the interface are written in English in the script.
+The translations are stored in a CSV file located next to the script.
+This file has the same name as the script, with the <code>.csv</code> extension:
+<code>road_network.csv</code> for <code>road_network.js</code>.</p>
+<p>When the map loads, the script:</p>
 <ol>
-<li>récupère la langue de l'interface, depuis l'attribut <code>lang</code> de la page
-   ou depuis la langue du navigateur,</li>
-<li>télécharge le fichier CSV,</li>
-<li>affiche les textes traduits. Un texte sans traduction est affiché en anglais.</li>
+<li>gets the language of the user interface, from the <code>lang</code> attribute of the page
+   or from the browser language,</li>
+<li>downloads the CSV file,</li>
+<li>displays the translated texts. A text without a translation is displayed in English.</li>
 </ol>
-<p>Si le fichier CSV n'est pas trouvé, l'interface est affichée en anglais.</p>
-<p>La première ligne du fichier contient les codes des langues. La première colonne
-contient le texte anglais, exactement tel qu'il est écrit dans le script.
-Chaque autre colonne contient les traductions pour une langue :</p>
+<p>If the CSV file is not found, the interface is displayed in English.</p>
+<p>The first line of the file contains the language codes. The first column
+contains the English text, exactly as written in the script.
+Each other column contains the translations for one language:</p>
 <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1</span>
 <span class="normal">2</span>
 <span class="normal">3</span>
@@ -2086,31 +2092,31 @@ Road network,Graphe routier
 Road,Route
 &quot;Please zoom in to at least 1:{scale} to display the references&quot;,&quot;Veuillez zoomer au moins au 1/{scale} pour afficher les références&quot;
 </code></pre></div></td></tr></table></div>
-<p>Pour ajouter une langue, ajoutez une colonne avec son code à deux lettres, par exemple <code>de</code> ou <code>es</code>.</p>
-<p>Règles pour les valeurs :</p>
+<p>To add a language, add a column with its two-letter code, for example <code>de</code> or <code>es</code>.</p>
+<p>Rules for the values:</p>
 <ul>
-<li>encadrez une valeur par des guillemets doubles si elle contient une virgule, un guillemet double ou un retour à la ligne,</li>
-<li>doublez les guillemets doubles à l'intérieur d'une valeur : <code>""</code>,</li>
-<li>conservez les variables entre accolades, par exemple <code>{scale}</code>, et ne les traduisez pas.
-  Elles sont remplacées par des valeurs lors de l'affichage du texte. Elles peuvent être déplacées dans la phrase.</li>
+<li>enclose a value in double quotes if it contains a comma, a double quote or a new line,</li>
+<li>double the double quotes inside a value: <code>""</code>,</li>
+<li>keep the placeholders in braces, for example <code>{scale}</code>, and do not translate them.
+  They are replaced by values when the text is displayed. They can be moved in the sentence.</li>
 </ul>
-<h3 id="texts-of-the-actions-and-of-the-database">Textes des actions et de la base de données<a class="headerlink" href="#texts-of-the-actions-and-of-the-database" title="Permanent link">#</a></h3>
-<p>Le même fichier CSV traduit aussi :</p>
+<h3 id="texts-of-the-actions-and-of-the-database">Texts of the actions and of the database<a class="headerlink" href="#texts-of-the-actions-and-of-the-database" title="Permanent link">#</a></h3>
+<p>The same CSV file also translates:</p>
 <ul>
-<li>les propriétés <code>title</code> et <code>confirm</code> des actions, dans le fichier <code>.qgs.action</code>.
-  Écrivez-les en anglais, et ajoutez-les au fichier CSV.</li>
-<li>les messages renvoyés par la fonction <code>lizmap_get_data</code>, dans le champ <code>message</code>.
-  Lizmap les affiche en haut de la carte, et le script les remplace
-  par leur traduction.</li>
+<li>the <code>title</code> and <code>confirm</code> properties of the actions, in the <code>.qgs.action</code> file.
+  Write them in English, and add them to the CSV file.</li>
+<li>the messages returned by the <code>lizmap_get_data</code> function, in the <code>message</code> field.
+  Lizmap displays them at the top of the map, and the script replaces them
+  by their translation.</li>
 </ul>
-<p>Un message peut contenir une partie variable, par exemple le détail d'une erreur
-renvoyée par la base de données. Dans ce cas, la fonction <code>lizmap_get_data</code> doit aussi renvoyer
-cette partie variable dans un champ <code>message_detail</code>, et le message doit se terminer par celle-ci :</p>
+<p>A message can contain a variable part, for example the detail of an error
+returned by the database. In this case, the <code>lizmap_get_data</code> function must also return
+this variable part in a <code>message_detail</code> field, and the message must end with it:</p>
 <table>
 <thead>
 <tr>
-<th>Champ</th>
-<th>Valeur</th>
+<th>Field</th>
+<th>Value</th>
 </tr>
 </thead>
 <tbody>
@@ -2124,19 +2130,19 @@ cette partie variable dans un champ <code>message_detail</code>, et le message d
 </tr>
 </tbody>
 </table>
-<p>Dans le fichier CSV, la partie variable est remplacée par la variable <code>{detail}</code> :</p>
+<p>In the CSV file, the variable part is replaced by the <code>{detail}</code> placeholder:</p>
 <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1</span></pre></div></td><td class="code"><div><pre><span></span><code>&quot;An error occurred while splitting the line: {detail}&quot;,&quot;Une erreur s&#39;est produite lors de la découpe de la ligne : {detail}&quot;
 </code></pre></div></td></tr></table></div>
-<p>La partie variable elle-même n'est pas traduite.</p>
-<p>Si vous modifiez un texte dans le fichier <code>.qgs.action</code> ou dans la fonction <code>lizmap_get_data</code>,
-modifiez-le aussi dans le fichier CSV. Sinon, le texte est affiché sans traduction.</p>
+<p>The variable part itself is not translated.</p>
+<p>If you change a text in the <code>.qgs.action</code> file or in the <code>lizmap_get_data</code> function,
+change it in the CSV file too. Otherwise, the text is displayed without translation.</p>
 <h2 id="limitations">Limitations<a class="headerlink" href="#limitations" title="Permanent link">#</a></h2>
 <ul>
-<li>Le script a été écrit pour une version précise de Lizmap Web Client.
-  Il peut ne pas fonctionner avec une autre version.</li>
-<li>Les outils ne prennent en charge que les couches de <strong>points</strong> et de <strong>lignes</strong>.</li>
-<li>Les références de début et de fin d'une ligne doivent être sur la même route.</li>
-<li>Les outils de découpe et de fusion ne sont pas disponibles pour la couche <code>edges</code>.</li>
+<li>The script was written for a specific version of Lizmap Web Client.
+  It may not work with another version.</li>
+<li>The tools only support <strong>point</strong> and <strong>line</strong> layers.</li>
+<li>The start and end references of a line must be on the same road.</li>
+<li>The split and merge tools are not available for the <code>edges</code> layer.</li>
 </ul>
 
 

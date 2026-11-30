@@ -10,10 +10,17 @@ var lizRoadNetwork = function () {
     // =================
     //  CONFIGURATION
     // =================
+    // Smallest scale denominator for the click and hover tools: at a smaller scale, the user must zoom in
     const ROAD_MIN_SCALE = 50000;
+    // WFS name of the roads layer, used to fill the list of roads
     const ROAD_ROADS_LAYER_NAME = 'roads';
+    // QGIS ID of the edges layer, on which the Lizmap actions are run
     const ROAD_EDGES_LAYER_ID = 'edges_7df8a321_25e8_4a67_9bf8_796e4782e147';
+    // Field of the roads layer used to sort the list of roads
     const ROAD_ORDER_FIELD = 'road_order';
+    // Scale used to zoom on the point found from the references of the mini-dock form:
+    // the closest scale among the scales of the map is used
+    const ROAD_ZOOM_SCALE = 2500;
 
     // Editing rights needed by the user on a line layer to see the buttons
     // "Split a line at a point" and "Merge two lines" in the popup of its features.
@@ -103,6 +110,14 @@ var lizRoadNetwork = function () {
                 if (evt.id == 'road_network') {
                     deactivateMapClickTool();
                     lizMap.mainLizmap.action.resetLizmapAction();
+
+                    // Deactivate the hover tool: it must not send requests when the mini-dock is closed,
+                    // for example when the print tool is opened
+                    const toggleHover = document.getElementById('rd_toggle_hover');
+                    if (toggleHover && toggleHover.checked) {
+                        toggleHover.checked = false;
+                        deactivateHoverTool();
+                    }
                 }
                 if (evt.id == 'edition') {
                     // Reactivate the checkbox to allow activating the hover tool when the edition form is closed
@@ -529,9 +544,9 @@ var lizRoadNetwork = function () {
                     // Store the point WKT in a hidden input to be able to use it
                     document.getElementById('rd_point_wkt').value = featureWkt;
 
-                    // Zoom on the geometry center
+                    // Zoom on the point, at the scale of the map closest to ROAD_ZOOM_SCALE
                     const center = feature.getGeometry().flatCoordinates;
-                    lizMap.mainLizmap.map.getView().setCenter(center);
+                    zoomToPoint(center, ROAD_ZOOM_SCALE);
                 } else {
                     // Zoom to the geometry extent for linestrings
                     const extent = feature.getGeometry().getExtent();
@@ -577,6 +592,53 @@ var lizRoadNetwork = function () {
         ROAD_WAIT_FOR_GEOMETRY_IN_EDITING_FORM = false;
     }
 
+    /**
+     * Center the map on the given point and zoom to the scale of the map closest to the given scale.
+     *
+     * The scales of the map are given by the resolutions of the map view, or else by the scales
+     * of the Lizmap project. If none is available, the given scale is used.
+     *
+     * @param {Array<number>} center The coordinates of the point, in the map projection
+     * @param {number} scale The wanted scale denominator, for example 2500 for 1:2500
+     * @return {number} The scale denominator used
+     */
+    function zoomToPoint(center, scale) {
+        const view = lizMap.mainLizmap.map.getView();
+
+        // Ratio between the scale denominator and the resolution of the view,
+        // calculated from the current values to use the same conversion as Lizmap
+        const currentScale = lizMap.mainLizmap.state.map.scaleDenominator;
+        const currentResolution = view.getResolution();
+        if (!currentScale || !currentResolution) {
+            view.setCenter(center);
+            return currentScale;
+        }
+        const scaleByResolution = currentScale / currentResolution;
+
+        // Available scales: from the resolutions of the view, else from the project scales
+        let scales = [];
+        const resolutions = view.getResolutions();
+        if (Array.isArray(resolutions) && resolutions.length) {
+            scales = resolutions.map(resolution => resolution * scaleByResolution);
+        } else if (lizMap.config.options && Array.isArray(lizMap.config.options.mapScales)) {
+            scales = lizMap.config.options.mapScales.map(mapScale => parseFloat(mapScale));
+        }
+        scales = scales.filter(value => !isNaN(value) && value > 0);
+
+        // Closest available scale
+        let targetScale = scale;
+        if (scales.length) {
+            targetScale = scales.reduce((closest, value) => {
+                return Math.abs(value - scale) < Math.abs(closest - scale) ? value : closest;
+            });
+        }
+
+        // Center and zoom the map
+        view.setCenter(center);
+        view.setResolution(targetScale / scaleByResolution);
+
+        return targetScale;
+    }
 
     /**
      * Handle toggle hover button click.
@@ -1292,15 +1354,9 @@ var lizRoadNetwork = function () {
         const editingForm = document.querySelector('form#jforms_view_edition');
         editingForm.insertAdjacentHTML('beforebegin', html);
 
-        // Set the road_code from Lizmap editing form
-        const roadCodeInput = document.getElementById('rd_editing_road_code');
-        if (roadCodeInput) {
-            const editingRoadCodeInput = editingForm ? editingForm.querySelector('input[name="road_code"]') : null;
-            if (editingRoadCodeInput) {
-                // console.log('## Set road_code from Lizmap editing form', editingRoadCodeInput.value);
-                roadCodeInput.value = editingRoadCodeInput.value;
-            }
-        }
+        // Set the road code, offset and side from the Lizmap editing form, for example for an existing feature,
+        // so that the geometry built from the references keeps the road and the offset of the data
+        setEditingReferencesFromLizmapForm(editingForm);
 
         // Catch the click event of the button-like span
         const form = document.getElementById('road_network_editing_form');
@@ -1362,8 +1418,9 @@ var lizRoadNetwork = function () {
                 if (resetButton) {
                     // Click the reset button to reset the geometry of the feature being edited
                     resetButton.click();
-                    // Reset the form values
+                    // Reset the form values, then set again the road code, offset and side of the data
                     document.getElementById('road_network_editing_form').reset();
+                    setEditingReferencesFromLizmapForm(editingForm);
                 } else {
                     console.error('Cannot find the reset button for the editing geometry');
                 }
@@ -1387,6 +1444,66 @@ var lizRoadNetwork = function () {
             return false;
         });
 
+    }
+
+    /**
+     * Set the road code, offset and side inputs of the references form from the fields
+     * road_code, offset and side of the Lizmap editing form.
+     *
+     * The data values are used first, for example when editing an existing feature,
+     * then the user can still change them in the references form.
+     * Missing fields and invalid offset or side values are ignored: the default values of the inputs are kept.
+     *
+     * @param {HTMLFormElement|null} editingForm The Lizmap editing form
+     * @return {boolean} True if the road code, the offset or the side has been set, false otherwise
+     */
+    function setEditingReferencesFromLizmapForm(editingForm) {
+        const roadCodeInput = document.getElementById('rd_editing_road_code');
+        const offsetInput = document.getElementById('rd_editing_offset');
+        const sideInput = document.getElementById('rd_editing_side');
+        if (!editingForm || !roadCodeInput || !offsetInput || !sideInput) {
+            return false;
+        }
+
+        // Get the fields of the Lizmap editing form. Offset and side can be inputs or selects
+        const dataRoadCodeElement = editingForm.querySelector('input[name="road_code"]');
+        const dataOffsetElement = editingForm.querySelector('[name="offset"]');
+        const dataSideElement = editingForm.querySelector('[name="side"]');
+        let isSet = false;
+
+        // Road code: copied as is
+        if (dataRoadCodeElement) {
+            roadCodeInput.value = dataRoadCodeElement.value;
+            isSet = true;
+        }
+
+        // Offset: a positive number, with a comma or a dot as decimal separator
+        if (dataOffsetElement) {
+            const offset = parseFloat(String(dataOffsetElement.value).trim().replace(',', '.'));
+            if (!isNaN(offset) && offset >= 0) {
+                offsetInput.value = offset;
+                isSet = true;
+            }
+        }
+
+        // Side: only left or right are allowed
+        if (dataSideElement) {
+            const side = String(dataSideElement.value).trim().toLowerCase();
+            if (['left', 'right'].includes(side)) {
+                sideInput.value = side;
+                isSet = true;
+            }
+        }
+
+        // Display the offset block when the data has an offset, so that the user sees it
+        if (parseFloat(offsetInput.value) > 0) {
+            const offsetDetails = document.querySelector('details.road_network_offset_details');
+            if (offsetDetails) {
+                offsetDetails.open = true;
+            }
+        }
+
+        return isSet;
     }
 
     /**
