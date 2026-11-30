@@ -110,6 +110,14 @@ var lizRoadNetwork = function () {
                 if (evt.id == 'road_network') {
                     deactivateMapClickTool();
                     lizMap.mainLizmap.action.resetLizmapAction();
+
+                    // Deactivate the hover tool: it must not send requests when the mini-dock is closed,
+                    // for example when the print tool is opened
+                    const toggleHover = document.getElementById('rd_toggle_hover');
+                    if (toggleHover && toggleHover.checked) {
+                        toggleHover.checked = false;
+                        deactivateHoverTool();
+                    }
                 }
                 if (evt.id == 'edition') {
                     // Reactivate the checkbox to allow activating the hover tool when the edition form is closed
