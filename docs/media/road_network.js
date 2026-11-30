@@ -1292,15 +1292,9 @@ var lizRoadNetwork = function () {
         const editingForm = document.querySelector('form#jforms_view_edition');
         editingForm.insertAdjacentHTML('beforebegin', html);
 
-        // Set the road_code from Lizmap editing form
-        const roadCodeInput = document.getElementById('rd_editing_road_code');
-        if (roadCodeInput) {
-            const editingRoadCodeInput = editingForm ? editingForm.querySelector('input[name="road_code"]') : null;
-            if (editingRoadCodeInput) {
-                // console.log('## Set road_code from Lizmap editing form', editingRoadCodeInput.value);
-                roadCodeInput.value = editingRoadCodeInput.value;
-            }
-        }
+        // Set the road code, offset and side from the Lizmap editing form, for example for an existing feature,
+        // so that the geometry built from the references keeps the road and the offset of the data
+        setEditingReferencesFromLizmapForm(editingForm);
 
         // Catch the click event of the button-like span
         const form = document.getElementById('road_network_editing_form');
@@ -1362,8 +1356,9 @@ var lizRoadNetwork = function () {
                 if (resetButton) {
                     // Click the reset button to reset the geometry of the feature being edited
                     resetButton.click();
-                    // Reset the form values
+                    // Reset the form values, then set again the road code, offset and side of the data
                     document.getElementById('road_network_editing_form').reset();
+                    setEditingReferencesFromLizmapForm(editingForm);
                 } else {
                     console.error('Cannot find the reset button for the editing geometry');
                 }
@@ -1387,6 +1382,66 @@ var lizRoadNetwork = function () {
             return false;
         });
 
+    }
+
+    /**
+     * Set the road code, offset and side inputs of the references form from the fields
+     * road_code, offset and side of the Lizmap editing form.
+     *
+     * The data values are used first, for example when editing an existing feature,
+     * then the user can still change them in the references form.
+     * Missing fields and invalid offset or side values are ignored: the default values of the inputs are kept.
+     *
+     * @param {HTMLFormElement|null} editingForm The Lizmap editing form
+     * @return {boolean} True if the road code, the offset or the side has been set, false otherwise
+     */
+    function setEditingReferencesFromLizmapForm(editingForm) {
+        const roadCodeInput = document.getElementById('rd_editing_road_code');
+        const offsetInput = document.getElementById('rd_editing_offset');
+        const sideInput = document.getElementById('rd_editing_side');
+        if (!editingForm || !roadCodeInput || !offsetInput || !sideInput) {
+            return false;
+        }
+
+        // Get the fields of the Lizmap editing form. Offset and side can be inputs or selects
+        const dataRoadCodeElement = editingForm.querySelector('input[name="road_code"]');
+        const dataOffsetElement = editingForm.querySelector('[name="offset"]');
+        const dataSideElement = editingForm.querySelector('[name="side"]');
+        let isSet = false;
+
+        // Road code: copied as is
+        if (dataRoadCodeElement) {
+            roadCodeInput.value = dataRoadCodeElement.value;
+            isSet = true;
+        }
+
+        // Offset: a positive number, with a comma or a dot as decimal separator
+        if (dataOffsetElement) {
+            const offset = parseFloat(String(dataOffsetElement.value).trim().replace(',', '.'));
+            if (!isNaN(offset) && offset >= 0) {
+                offsetInput.value = offset;
+                isSet = true;
+            }
+        }
+
+        // Side: only left or right are allowed
+        if (dataSideElement) {
+            const side = String(dataSideElement.value).trim().toLowerCase();
+            if (['left', 'right'].includes(side)) {
+                sideInput.value = side;
+                isSet = true;
+            }
+        }
+
+        // Display the offset block when the data has an offset, so that the user sees it
+        if (parseFloat(offsetInput.value) > 0) {
+            const offsetDetails = document.querySelector('details.road_network_offset_details');
+            if (offsetDetails) {
+                offsetDetails.open = true;
+            }
+        }
+
+        return isSet;
     }
 
     /**

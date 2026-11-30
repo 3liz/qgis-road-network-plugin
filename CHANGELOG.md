@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+* **Lizmap**: editing an object keeps the offset and side of its data
+  in the form `Create the geometry from references`
+
 ## 0.8.2 - 2026-11-23
 
 ### Summary
