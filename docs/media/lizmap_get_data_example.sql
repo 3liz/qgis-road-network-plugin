@@ -1,3 +1,39 @@
+-- Function used by lizmap_get_data to return the result of a query as GeoJSON,
+-- from the tests of Lizmap Web Client
+CREATE OR REPLACE FUNCTION public.query_to_geojson(datasource text)
+RETURNS json AS
+$$
+DECLARE
+    sqltext text;
+    ajson json;
+BEGIN
+    sqltext:= format('
+        SELECT jsonb_build_object(
+            ''type'',  ''FeatureCollection'',
+            ''features'', jsonb_agg(features.feature)
+        )::json
+        FROM (
+          SELECT jsonb_build_object(
+            ''type'',       ''Feature'',
+            ''id'',         id,
+            ''geometry'',   ST_AsGeoJSON(ST_Transform(geom, 4326))::jsonb,
+            ''properties'', to_jsonb(inputs) - ''geom''
+          ) AS feature
+          FROM (
+              SELECT * FROM (%s) foo
+          ) AS inputs
+        ) AS features
+    ', datasource);
+    EXECUTE sqltext INTO ajson;
+    RETURN ajson;
+END;
+$$
+LANGUAGE 'plpgsql'
+IMMUTABLE STRICT;
+
+COMMENT ON FUNCTION public.query_to_geojson(text) IS 'Generate a valid GeoJSON from a given SQL text query.';
+
+
 -- DROP FUNCTION IF EXISTS public.lizmap_get_data(json);
 
 CREATE OR REPLACE FUNCTION public.lizmap_get_data(

@@ -4,12 +4,15 @@
 
 ### Changed
 
+* **Lizmap**: the tools are given by the new Lizmap module
+  [lizmap-roadnetwork-module](https://github.com/3liz/lizmap-roadnetwork-module), instead of a JavaScript script
 * **Lizmap**: the button `Center` of the mini-dock zooms on the point, at the scale closest to 1:2,500
 
 ### Fixed
 
 * **Lizmap**: editing an object keeps the offset and side of its data
   in the form `Create the geometry from references`
+* **Lizmap**: the SQL example of the actions creates the function `query_to_geojson` it needs
 
 ## 0.8.2 - 2026-11-23
 
