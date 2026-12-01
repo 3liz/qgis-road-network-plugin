@@ -793,6 +793,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#configure-the-project-for-lizmap" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Configure the project for Lizmap
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1410,6 +1421,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#configure-the-project-for-lizmap" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Configure the project for Lizmap
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1609,6 +1631,11 @@ Most of the algorithms are also available with the buttons of the <a href="../qg
 <td>Choose the PostgreSQL connection of the project</td>
 </tr>
 <tr>
+<td>Configuration</td>
+<td><a href="#configure-the-project-for-lizmap">Configure the project for Lizmap</a></td>
+<td>Set the project variables of the Lizmap module</td>
+</tr>
+<tr>
 <td>Structure</td>
 <td><a href="#create-database-structure">Create database structure</a></td>
 <td>Install the schema <code>road_graph</code> in the database</td>
@@ -1657,6 +1684,20 @@ by default, the connection chosen with the algorithm <code>Configure plugin</cod
 <p>Choose the <strong>PostgreSQL connection</strong> used by the current QGIS project.
 It must be run before the other algorithms.
 See <a href="../../installation/#configure-the-plugin">Configure the plugin</a>.</p>
+<h3 id="configure-the-project-for-lizmap">Configure the project for Lizmap<a class="headerlink" href="#configure-the-project-for-lizmap" title="Permanent link">#</a></h3>
+<p>Configure the <strong>current QGIS project</strong> to publish it with Lizmap Web Client and the module
+<a href="https://github.com/3liz/lizmap-roadnetwork-module">lizmap-roadnetwork-module</a>, which adds the road network
+tools in the map. Several projects can be configured, for example the administration project
+and the projects of the users.</p>
+<p>The algorithm:</p>
+<ul>
+<li>sets the project variables read by the module: edges and roads layers, field used to sort the roads,
+  scales of the tools, editing rights needed for the split and merge buttons,</li>
+<li>adds the virtual field <code>road_order</code> to the roads layer, if no other field is chosen to sort the roads,</li>
+<li>publishes the roads layer in WFS.</li>
+</ul>
+<p>Then save the project and publish it with the Lizmap plugin.
+See <a href="../../lizmap-web-client/#4-configure-the-module">Configure the module</a>.</p>
 <h2 id="structure">Structure<a class="headerlink" href="#structure" title="Permanent link">#</a></h2>
 <h3 id="create-database-structure">Create database structure<a class="headerlink" href="#create-database-structure" title="Permanent link">#</a></h3>
 <p>Install the schema <code>road_graph</code>, with its tables, views and functions, and the editing schema <code>road_graph_editing</code>.
