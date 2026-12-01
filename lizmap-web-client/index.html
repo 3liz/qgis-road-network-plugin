@@ -1917,8 +1917,9 @@ in the same folder.</p>
 gives a complete example. Update it:</p>
 <ul>
 <li>replace <code>edges_7df8a321_25e8_4a67_9bf8_796e4782e147</code> with the ID of your <code>edges</code> layer,</li>
-<li>replace <code>demo_painting_26eb3c57_3374_41a5_8628_391caa42f33a</code> with the IDs of the
-  line layers for the split and merge tools. Do this in <code>layers</code> and in <code>callbacks</code>.</li>
+<li>replace <code>LINE_LAYER_ID</code> with the IDs of the line layers for the split and merge tools,
+  in <code>layers</code> and in <code>callbacks</code>. Without such a layer, remove the actions <code>split_line_by_point</code>
+  and <code>merge_selected_lines</code>: they are optional.</li>
 </ul>
 <p>The action names must not change, because the module uses them.
 The four actions of the <code>edges</code> layer are required: without them, or without the database functions,
