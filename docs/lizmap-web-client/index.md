@@ -221,8 +221,9 @@ The file [lizmap_action_file_example.json](../media/lizmap_action_file_example.j
 gives a complete example. Update it:
 
 * replace `edges_7df8a321_25e8_4a67_9bf8_796e4782e147` with the ID of your `edges` layer,
-* replace `demo_painting_26eb3c57_3374_41a5_8628_391caa42f33a` with the IDs of the
-  line layers for the split and merge tools. Do this in `layers` and in `callbacks`.
+* replace `LINE_LAYER_ID` with the IDs of the line layers for the split and merge tools,
+  in `layers` and in `callbacks`. Without such a layer, remove the actions `split_line_by_point`
+  and `merge_selected_lines`: they are optional.
 
 The action names must not change, because the module uses them.
 The four actions of the `edges` layer are required: without them, or without the database functions,
