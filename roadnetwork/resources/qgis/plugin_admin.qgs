@@ -13573,20 +13573,18 @@ def my_form_open(dialog, layer, feature):
     </SpatialRefSys>
     <Variables>
       <variableNames type="QStringList">
-        <value>gobs_connection_name</value>
-        <value>gobs_is_admin</value>
         <value>lizmap_repository</value>
         <value>lizmap_user</value>
         <value>lizmap_user_groups</value>
+        <value>road_network_edges_layer_id</value>
         <value>road_network_listen_move_event</value>
         <value>roadnetwork_connection_name</value>
       </variableNames>
       <variableValues type="QStringList">
-        <value>gobs_sup</value>
-        <value>yes</value>
         <value></value>
         <value></value>
         <value></value>
+        <value>edges_7df8a321_25e8_4a67_9bf8_796e4782e147</value>
         <value>False</value>
         <value>PLUGIN road_network</value>
       </variableValues>
