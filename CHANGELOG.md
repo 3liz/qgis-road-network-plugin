@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+* **Processing**: algorithm `Configure the project for Lizmap`, which sets the project variables
+  of the Lizmap module lizmap-roadnetwork-module
+
 ### Changed
 
 * **Lizmap**: the tools are given by the new Lizmap module
@@ -14,6 +19,7 @@
   in the form `Create the geometry from references`
 * **Lizmap**: the SQL example of the actions creates the function `query_to_geojson` it needs
 * **Administration project**: Lizmap configuration matching the layers of the project, without useless tooltips
+* **Administration project**: variable of the edges layer for the Lizmap module, no more variables of another plugin
 
 ## 0.8.2 - 2026-11-23
 

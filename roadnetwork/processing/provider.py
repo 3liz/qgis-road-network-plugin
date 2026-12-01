@@ -6,6 +6,7 @@ from ..plugin_tools.resources import (
     resources_path,
 )
 from .alg_check_graph import CheckGraph
+from .alg_configure_lizmap_project import ConfigureLizmapProject
 from .alg_configure_plugin import ConfigurePlugin
 from .alg_create_database_local_interface import CreateDatabaseLocalInterface
 from .alg_create_editing_session import CreateEditingSession
@@ -31,6 +32,7 @@ class Provider(QgsProcessingProvider):
         QgsExpressionContextUtils.setGlobalVariable(f"{self.id()}_get_database_data", "no")
 
         self.addAlgorithm(ConfigurePlugin())
+        self.addAlgorithm(ConfigureLizmapProject())
 
         # Database
         self.addAlgorithm(CreateDatabaseStructure())

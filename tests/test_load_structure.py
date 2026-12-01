@@ -327,6 +327,60 @@ def test_create_administration_project(tmp_path: Path):
         [extent.xMinimum(), extent.yMinimum(), extent.xMaximum(), extent.yMaximum()]
     )
 
+    # Variable of the Lizmap module: the edges layer of the project
+    edges_layer_id = project.customVariables()["road_network_edges_layer_id"]
+    assert project.mapLayer(edges_layer_id).name() == "edges"
+    assert not [name for name in project.customVariables() if name.startswith("gobs_")]
+
+
+def test_configure_lizmap_project(processing_provider: Provider):
+    """The algorithm Configure the project for Lizmap sets the variables of the Lizmap module,
+    adds the virtual field used to sort the roads, and publishes the roads layer in WFS."""
+    connection = QgsProviderRegistry.instance().providerMetadata("postgres").findConnection("test")
+    project = QgsProject.instance()
+    layers = {}
+    for table in ("edges", "roads"):
+        uri = QgsDataSourceUri(connection.uri())
+        uri.setDataSource("road_graph", table, "geom" if table == "edges" else "", "", "id")
+        layers[table] = QgsVectorLayer(uri.uri(), table, "postgres")
+        assert layers[table].isValid()
+        project.addMapLayer(layers[table])
+    assert layers["roads"].fields().indexOf("road_order") < 0
+
+    try:
+        output = processing.run(
+            f"{processing_provider.id()}:configure_lizmap_project",
+            {
+                "EDGES_LAYER": layers["edges"],
+                "ROADS_LAYER": layers["roads"],
+                "MIN_SCALE": 100000,
+                # createFeature, modifyGeometry, deleteFeature
+                "MERGE_RIGHTS": [0, 2, 3],
+            },
+            feedback=LoggerProcessingFeedBack(),
+        )
+        assert output["OUTPUT_STATUS"] == 1
+
+        variables = project.customVariables()
+        assert variables["road_network_edges_layer_id"] == layers["edges"].id()
+        assert variables["road_network_roads_layer_name"] == "roads"
+        assert variables["road_network_roads_order_field"] == "road_order"
+        assert variables["road_network_min_scale"] == "100000"
+        assert variables["road_network_zoom_scale"] == "2500"
+        assert variables["road_network_split_rights"] == "createFeature,modifyGeometry"
+        assert variables["road_network_merge_rights"] == "createFeature,modifyGeometry,deleteFeature"
+
+        # Virtual field of the order of the roads, and publication of the roads in WFS
+        index = layers["roads"].fields().indexOf("road_order")
+        assert index >= 0
+        assert layers["roads"].fields().fieldOrigin(index) == Qgis.FieldOrigin.Expression
+        wfs_layers, _ = project.readListEntry("WFSLayers", "/")
+        assert layers["roads"].id() in wfs_layers
+    finally:
+        project.removeMapLayers([layer.id() for layer in layers.values()])
+        project.setCustomVariables({})
+        project.removeEntry("WFSLayers", "/")
+
 
 def test_create_editing_session(processing_provider: Provider):
     """Test the creation of an editing session and the cloning of data into the road_graph_editing schema."""

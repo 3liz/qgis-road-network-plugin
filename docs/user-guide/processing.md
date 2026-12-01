@@ -6,6 +6,7 @@ Most of the algorithms are also available with the buttons of the [toolbar and p
 | Group | Algorithm | Usage |
 |-------|-----------|-------|
 | Configuration | [Configure plugin](#configure-plugin) | Choose the PostgreSQL connection of the project |
+| Configuration | [Configure the project for Lizmap](#configure-the-project-for-lizmap) | Set the project variables of the Lizmap module |
 | Structure | [Create database structure](#create-database-structure) | Install the schema `road_graph` in the database |
 | Structure | [Upgrade database structure](#upgrade-database-structure) | Upgrade the schema after a plugin upgrade |
 | Administration | [Create database local interface](#create-database-local-interface) | Create the QGIS administration project |
@@ -25,6 +26,23 @@ by default, the connection chosen with the algorithm `Configure plugin`.
 Choose the **PostgreSQL connection** used by the current QGIS project.
 It must be run before the other algorithms.
 See [Configure the plugin](../installation/index.md#configure-the-plugin).
+
+### Configure the project for Lizmap
+
+Configure the **current QGIS project** to publish it with Lizmap Web Client and the module
+[lizmap-roadnetwork-module](https://github.com/3liz/lizmap-roadnetwork-module), which adds the road network
+tools in the map. Several projects can be configured, for example the administration project
+and the projects of the users.
+
+The algorithm:
+
+* sets the project variables read by the module: edges and roads layers, field used to sort the roads,
+  scales of the tools, editing rights needed for the split and merge buttons,
+* adds the virtual field `road_order` to the roads layer, if no other field is chosen to sort the roads,
+* publishes the roads layer in WFS.
+
+Then save the project and publish it with the Lizmap plugin.
+See [Configure the module](../lizmap-web-client/index.md#4-configure-the-module).
 
 ## Structure
 

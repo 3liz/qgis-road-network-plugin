@@ -247,6 +247,10 @@ of the edited geometry.
 The module is configured with variables of the QGIS project (*Project properties* > *Variables*).
 It is used only for the projects with the variable `road_network_edges_layer_id`.
 
+The algorithm [Configure the project for Lizmap](../user-guide/processing.md#configure-the-project-for-lizmap)
+sets all these variables in the current project, and publishes the roads layer in WFS.
+The administration project created by the plugin already has the variable `road_network_edges_layer_id`.
+
 | Variable | Default value | Description |
 |----------|---------------|-------------|
 | `road_network_edges_layer_id` | | **Required.** QGIS ID of the `edges` layer |
