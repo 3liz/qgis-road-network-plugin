@@ -55,7 +55,6 @@ def db_test_sql(data: Path) -> Sequence[Path]:
     """Return the list of sql scripts to run
     when initializing database for tests
     """
-    # return (data.joinpath("install","sql","99_test_data.sql"),)
     return ()
 
 
