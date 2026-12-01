@@ -13,6 +13,7 @@
 * **Lizmap**: editing an object keeps the offset and side of its data
   in the form `Create the geometry from references`
 * **Lizmap**: the SQL example of the actions creates the function `query_to_geojson` it needs
+* **Administration project**: Lizmap configuration matching the layers of the project, without useless tooltips
 
 ## 0.8.2 - 2026-11-23
 
