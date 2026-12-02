@@ -32,9 +32,6 @@ lint:
     - factory-dind
   stage: test
   script:
-    # The next line is only for testing the project.
-    # Remove when using on regular plugin project
-    - ./prepare-roadnetwork-test.sh
     - make docker-test QGIS_VERSION=$QGIS_FLAVOR
 
 qgis-tests:
