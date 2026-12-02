@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-02
+
+### Summary
+
+**Upgrade notes**
+
+* No database migration
+* Create the administration project again, for its project variables and its Lizmap configuration
+* Lizmap Web Client: install the module lizmap-roadnetwork-module, remove the script `road_network.js`
+  and its CSS from the `media/js` directory of the projects, then run the algorithm `Configure the project for Lizmap`
+
 ### Added
 
 * **Processing**: algorithm `Configure the project for Lizmap`, which sets the project variables
