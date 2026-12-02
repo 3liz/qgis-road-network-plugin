@@ -44,7 +44,7 @@ qgis-tests:
       - QGIS_FLAVOR: [
         "3.40",
         "3.44",
-        "4.0",
+        "4.4",
       ]
 
 # NOTE: Following jobs are triggered only on RELEASE_BRANCH == "true"
