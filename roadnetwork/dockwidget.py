@@ -26,6 +26,7 @@ from .processing.tools import (
     get_connection_name,
     get_postgis_connection_list,
     get_postgis_connection_uri_from_name,
+    scope_variable,
     provider_id,
 )
 
@@ -89,7 +90,7 @@ class PluginDockWidget(QgsDockWidget, QtWidgets.QDockWidget, FORM_CLASS):  # typ
         connection_name = get_connection_name(project)
 
         # Query the database
-        get_data = QgsExpressionContextUtils.globalScope().variable("roadnetwork_get_database_data")
+        get_data = scope_variable(QgsExpressionContextUtils.globalScope(), "roadnetwork_get_database_data")
         db_version = None
         if get_data == "yes" and connection_name in get_postgis_connection_list():
             uri = get_postgis_connection_uri_from_name(connection_name)

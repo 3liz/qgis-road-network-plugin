@@ -22,7 +22,6 @@ from qgis.core import (
     QgsFeatureRequest,
     QgsProject,
     QgsProviderConnectionException,
-    QgsProviderRegistry,
     QgsVectorLayer,
 )
 from qgis.PyQt.QtWidgets import QInputDialog
@@ -43,7 +42,7 @@ from ..graph_issues import (
     set_issue_fix_result,
 )
 from ..plugin_tools.i18n import tr
-from ..processing.tools import get_connection_name
+from ..processing.tools import get_connection_name, get_postgis_connection
 from .tools import display_error_message, display_message, quote_literal
 
 
@@ -92,7 +91,7 @@ def connection_name(layer: QgsVectorLayer) -> str:
     :param layer: The issues layer
     :return: The name of the connection stored in the layer, or else the one of the project
     """
-    return layer.customProperty(CONNECTION_PROPERTY) or get_connection_name(QgsProject.instance())
+    return layer.customProperty(CONNECTION_PROPERTY) or get_connection_name(QgsProject.instance()) or ""
 
 
 def fix_and_report(
@@ -182,8 +181,7 @@ def choose_graph_issue_fix(layer_id: str, issue_id: int):
     layer, feature = issue
 
     # Fix actions of the check
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
-    connection = metadata.findConnection(connection_name(layer) or "")
+    connection = get_postgis_connection(connection_name(layer))
     if not connection:
         display_error_message(action_name, tr("The PostgreSQL connection has not been found"))
         return
@@ -212,7 +210,7 @@ def choose_graph_issue_fix(layer_id: str, issue_id: int):
     items = [labels.get(a, a) for a in fix_actions]
     current = fix_actions.index(feature["fix_action"]) if feature["fix_action"] in fix_actions else 0
     item, ok = QInputDialog.getItem(
-        iface.mainWindow(),
+        iface.mainWindow() if iface else None,
         action_name,
         tr("Issue {} - {}").format(feature["id"], feature["check_title"]),
         items,
@@ -233,7 +231,7 @@ def choose_graph_issue_fix(layer_id: str, issue_id: int):
             for i, edge_id in enumerate(edge_ids)
         ]
         edge_item, ok = QInputDialog.getItem(
-            iface.mainWindow(),
+            iface.mainWindow() if iface else None,
             action_name,
             tr("Edges to mark as not connected"),
             edge_items,
@@ -279,4 +277,5 @@ def select_graph_issue_edges(layer_id: str, issue_id: int):
 
     for edges_layer in edges_layers:
         edges_layer.selectByExpression('"id" IN ({})'.format(", ".join(str(i) for i in edge_ids)))
-    iface.mapCanvas().zoomToSelected(edges_layers[0])
+    if iface:
+        iface.mapCanvas().zoomToSelected(edges_layers[0])

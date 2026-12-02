@@ -23,7 +23,7 @@ from qgis.core import (
 from ..plugin_tools.i18n import tr
 from ..plugin_tools.resources import plugin_name_normalized, srid_value
 from .base_algorithm import BaseProcessingAlgorithm
-from .tools import get_connection_name
+from .tools import get_connection_name, get_required_postgis_connection
 
 
 class ImportData(BaseProcessingAlgorithm):
@@ -161,9 +161,7 @@ class ImportData(BaseProcessingAlgorithm):
         self, connection_name: str, temp_schema: str, temp_tables: list[str], feedback: QgsProcessingFeedback
     ) -> None:
         """Clean up the temporary tables after the algorithm has been run."""
-        connection = (
-            QgsProviderRegistry.instance().providerMetadata("postgres").findConnection(connection_name)
-        )
+        connection = get_required_postgis_connection(connection_name)
         pg_conn = connect(QgsDataSourceUri(connection.uri()).connectionInfo())
         for temp_table in temp_tables:
             sql = (
@@ -193,9 +191,7 @@ class ImportData(BaseProcessingAlgorithm):
         random_time = str(time.time()).replace(".", "")
 
         # Get database SRID
-        connection = (
-            QgsProviderRegistry.instance().providerMetadata("postgres").findConnection(connection_name)
-        )
+        connection = get_required_postgis_connection(connection_name)
         pg_conn = connect(QgsDataSourceUri(connection.uri()).connectionInfo())
         sql = pg_sql.SQL("""
             SELECT srid
@@ -307,9 +303,7 @@ class ImportData(BaseProcessingAlgorithm):
         feedback.pushInfo(
             tr("CONVERT THE EDGES AND MARKERS DATA FROM TEMPORARY TABLES TO THE PRODUCTION SCHEMA")
         )
-        connection = (
-            QgsProviderRegistry.instance().providerMetadata("postgres").findConnection(connection_name)
-        )
+        connection = get_required_postgis_connection(connection_name)
         pg_conn = connect(QgsDataSourceUri(connection.uri()).connectionInfo())
         sql = (
             pg_sql.SQL("""

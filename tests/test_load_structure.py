@@ -21,10 +21,8 @@ from qgis.core import (
     QgsProviderConnectionException,
     QgsDataSourceUri,
     QgsProject,
-    QgsProviderRegistry,
     QgsRuleBasedRenderer,
     QgsVectorLayer,
-    QgsWkbTypes,
 )
 
 from roadnetwork.actions import runner
@@ -44,7 +42,10 @@ from roadnetwork.plugin_tools.resources import (
 )
 from roadnetwork.processing.database import CreateDatabaseStructure, UpgradeDatabaseStructure
 from roadnetwork.processing.provider import Provider
-from roadnetwork.processing.tools import createAdministrationProjectFromTemplate
+from roadnetwork.processing.tools import (
+    createAdministrationProjectFromTemplate,
+    get_required_postgis_connection,
+)
 
 # This list must not be changed
 # as it correspond to the list of tables
@@ -103,6 +104,7 @@ def test_processing_create(db_schema: str, db_connection: psycopg.Connection, pr
     # Run create database structure alg
     alg = f"{processing_provider.id()}:create_database_structure"
     processing_output = processing.run(alg, params, feedback=feedback)
+    assert processing_output is not None
 
     assert processing_output["OUTPUT_STATUS"] == 1
     assert processing_output["OUTPUT_VERSION"] == schema_version()
@@ -251,14 +253,14 @@ def test_reset_test_data(processing_provider: Provider, data: Path):
     # Run create database structure alg
     alg = f"{processing_provider.id()}:create_database_structure"
     processing_output = processing.run(alg, params, feedback=feedback)
+    assert processing_output is not None
 
     assert processing_output["OUTPUT_STATUS"] == 1
     assert processing_output["OUTPUT_VERSION"] == schema_version()
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # Remove previous data
     sql = """
@@ -329,14 +331,16 @@ def test_create_administration_project(tmp_path: Path):
 
     # Variable of the Lizmap module: the edges layer of the project
     edges_layer_id = project.customVariables()["road_network_edges_layer_id"]
-    assert project.mapLayer(edges_layer_id).name() == "edges"
+    edges_layer = project.mapLayer(edges_layer_id)
+    assert edges_layer is not None
+    assert edges_layer.name() == "edges"
     assert not [name for name in project.customVariables() if name.startswith("gobs_")]
 
 
 def test_configure_lizmap_project(processing_provider: Provider):
     """The algorithm Configure the project for Lizmap sets the variables of the Lizmap module,
     adds the virtual field used to sort the roads, and publishes the roads layer in WFS."""
-    connection = QgsProviderRegistry.instance().providerMetadata("postgres").findConnection("test")
+    connection = get_required_postgis_connection("test")
     project = QgsProject.instance()
     layers = {}
     for table in ("edges", "roads"):
@@ -359,6 +363,7 @@ def test_configure_lizmap_project(processing_provider: Provider):
             },
             feedback=LoggerProcessingFeedBack(),
         )
+        assert output is not None
         assert output["OUTPUT_STATUS"] == 1
 
         variables = project.customVariables()
@@ -386,9 +391,8 @@ def test_create_editing_session(processing_provider: Provider):
     """Test the creation of an editing session and the cloning of data into the road_graph_editing schema."""
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # Create an editing session
     sql = """
@@ -424,12 +428,13 @@ def test_create_editing_session(processing_provider: Provider):
         raise QgsProcessingException(str(e))
 
     # Clone data into the schema road_graph_editing for the created editing session
-    params = {
+    params: dict[str, object] = {
         "CONNECTION_NAME": "test",
     }
     alg = f"{processing_provider.id()}:create_editing_session"
     feedback = LoggerProcessingFeedBack()
     processing_output = processing.run(alg, params, feedback=feedback)
+    assert processing_output is not None
     assert processing_output["OUTPUT_STATUS"] == 1
 
     # Check the number of objects in the road_graph_editing schema
@@ -662,9 +667,8 @@ def test_create_edge(processing_provider: Provider):
     """Test the creation of a new edge in the editing session and the calculation of its attributes"""
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # Create a new road and a new edges
     sql = """
@@ -719,9 +723,8 @@ def test_cut_edge_by_node(processing_provider: Provider):
     and check the attributes of the two new edges"""
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
     sql = """
         INSERT INTO road_graph_editing.nodes (geom) VALUES (
             ST_SetSRID(
@@ -837,9 +840,8 @@ def test_insert_edge_at_the_end_of_a_road(processing_provider: Provider):
     check the attributes of the new edge and the previous last edge
     """
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # Insert a new edge at the end (touching) of the last edge
     # specifying the previous edge id
@@ -904,9 +906,8 @@ def test_change_edge_road(processing_provider: Provider):
     """
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # Create a new road TC002 and change the middle edge of the road T001
     # to be part of this new road
@@ -966,9 +967,8 @@ def test_update_edge_and_cross_other_edge(processing_provider: Provider):
     """
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # Update the last edge and cut the road D138 in two edges
     sql = """
@@ -1059,9 +1059,8 @@ def test_delete_road_edge(processing_provider: Provider):
     """Delete an edge of a road and test consequences"""
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # Delete the edge 7812 which is in the middle of the road T001
     sql = """
@@ -1109,9 +1108,8 @@ def test_create_roundabout(processing_provider: Provider):
     """Create a roundabout and check the result"""
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # Create road
     sql = """
@@ -1419,9 +1417,8 @@ def test_move_road_marker():
     """Move a marker and see if the edges are correctly updated."""
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # Get the edges data before moving the marker
     sql = """
@@ -1499,9 +1496,8 @@ def test_delete_road_marker():
     """Delete markers of a road and see if the edges are correctly updated."""
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # Delete markers 8, 16 and 19 of the road D138
     sql_delete = """
@@ -1557,9 +1553,8 @@ def test_add_road_marker():
     """
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # Get the edges data before moving the marker
     sql = """
@@ -1637,9 +1632,8 @@ def test_delete_road_edge_which_ends_on_roundabout_marker_0(processing_provider:
     """Delete an edge which ends on the marker 0 of a roundabout"""
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # Check the values of the edges of the road R001
     sql = """
@@ -1716,9 +1710,8 @@ def test_no_cutting_of_edges_with_field_no_intersection_cutting():
     """Test that edges are not cut if their z-levels are different."""
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # Check the number of nodes
     sql_count_nodes = """
@@ -1885,9 +1878,8 @@ def test_get_reference_from_point():
     """Test the function road_graph.get_reference_from point which returns references from a point geometry"""
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # Check the value of the references returned by the function get_reference_from_point
     # This tests only covers a specific case.
@@ -1929,9 +1921,8 @@ def test_get_road_point_from_reference():
     """Test the function get_road_point_from_reference which returns a point geometry"""
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
     # Check the value of the geometry returned by the function get_road_point_from_reference
     sql = """
     WITH get AS (
@@ -1964,9 +1955,8 @@ def test_get_road_substring_from_references():
     which returns a substring of a road between two references."""
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # Check the value of the geometry returned by the function get_road_substring_from_references
     # for a big road with many edges and roundabouts on the way
@@ -2199,9 +2189,8 @@ def test_get_snapped_line_from_track():
     which snaps an imprecise GPS track on the road graph edges."""
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # The snapped line must be made of only one part
     # and all its vertices must be on the edges of the 3 roads
@@ -2249,9 +2238,8 @@ def test_get_road_sections_from_snapped_line():
     which returns the references of the roads followed by a line."""
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # The zigzags of the GPS track between the roads must have been removed
     # and the roundabout start must have the abscissa 0 (and not its length)
@@ -2288,7 +2276,9 @@ def test_get_road_sections_from_line_algorithm(processing_provider: Provider):
     feature = QgsFeature(layer.fields())
     feature.setAttributes(["track 1"])
     feature.setGeometry(QgsGeometry.fromWkt(GPS_TRACK_WKT))
-    assert layer.dataProvider().addFeatures([feature])[0]
+    provider = layer.dataProvider()
+    assert provider is not None
+    assert provider.addFeatures([feature])[0]
 
     output = processing.run(
         f"{processing_provider.id()}:get_road_sections_from_line",
@@ -2300,6 +2290,7 @@ def test_get_road_sections_from_line_algorithm(processing_provider: Provider):
         },
         feedback=LoggerProcessingFeedBack(),
     )
+    assert output is not None
     output_layer = output["OUTPUT"]
 
     # The road sections are created in the coordinate reference system of the road graph
@@ -2354,7 +2345,9 @@ def test_get_road_sections_from_line_algorithm(processing_provider: Provider):
     snapped_feature.setGeometry(
         QgsGeometry.collectGeometry([f.geometry() for f in output_layer.getFeatures()])
     )
-    assert snapped_layer.dataProvider().addFeatures([snapped_feature])[0]
+    provider = snapped_layer.dataProvider()
+    assert provider is not None
+    assert provider.addFeatures([snapped_feature])[0]
     output = processing.run(
         f"{processing_provider.id()}:get_road_sections_from_line",
         {
@@ -2365,6 +2358,7 @@ def test_get_road_sections_from_line_algorithm(processing_provider: Provider):
         },
         feedback=LoggerProcessingFeedBack(),
     )
+    assert output is not None
     assert [
         [f["name"], f["road_order"], f["road_code"], f["direction"]] for f in output["OUTPUT"].getFeatures()
     ] == [
@@ -2379,9 +2373,8 @@ def test_get_updated_roads_from_editing_session():
     which returns an array of a distinct road codes for the edited objects."""
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # Check the value of the geometry returned by the function get_road_substring_from_references
     # for a big road with many edges and roundabouts on the way
@@ -2409,9 +2402,8 @@ def test_editing_session_logged_objects():
     which returns a table of the edited objects for a given editing session."""
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # Get all the ids that have been inserted, updated or deleted
     sql = """
@@ -2595,9 +2587,8 @@ def test_update_managed_objects():
     """
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # Create test data
     create_managed_objects(connection)
@@ -3253,7 +3244,9 @@ def test_update_managed_objects_algorithm_preserve_start_end_points(
     feature = QgsFeature(layer.fields())
     feature.setAttributes([1, "D72", 2, 100.0, 3, 10.0, 0.0, "right"])
     feature.setGeometry(line)
-    assert layer.dataProvider().addFeatures([feature])[0]
+    provider = layer.dataProvider()
+    assert provider is not None
+    assert provider.addFeatures([feature])[0]
 
     alg = f"{processing_provider.id()}:update_managed_objects"
 
@@ -3271,6 +3264,7 @@ def test_update_managed_objects_algorithm_preserve_start_end_points(
             },
             feedback=LoggerProcessingFeedBack(),
         )
+        assert output is not None
         output_layer = output["OUTPUT"]
         features = list(output_layer.getFeatures())
         assert len(features) == 1
@@ -3304,9 +3298,8 @@ def test_changes_on_marker_and_edge_geometry():
     """Update a marker a road_edge geometry to prepare the test merge"""
 
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # Move the marker 9 of the road D138B northward
     sql_update = """
@@ -3344,9 +3337,8 @@ def test_merge_editing_session_data():
     into the main tables of the road graph schema
     """
     # Get PostgreSQL connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
     connection_name = "test"
-    connection = metadata.findConnection(connection_name)
+    connection = get_required_postgis_connection(connection_name)
 
     # Get the hash of all the edges of the road_graph_editing schema
     # We control only the edges
@@ -3952,11 +3944,12 @@ def test_check_graph_algorithms(processing_provider: Provider):
         },
         feedback=LoggerProcessingFeedBack(),
     )
+    assert output is not None
     points = output["OUTPUT_POINTS"]
     lines = output["OUTPUT_LINES"]
     assert points.crs().authid() == "EPSG:2154"
-    assert points.geometryType() == QgsWkbTypes.PointGeometry
-    assert lines.geometryType() == QgsWkbTypes.LineGeometry
+    assert points.geometryType() == Qgis.GeometryType.Point
+    assert lines.geometryType() == Qgis.GeometryType.Line
     expected_fields = [
         "id",
         "schema_name",
@@ -3999,7 +3992,7 @@ def test_check_graph_algorithms(processing_provider: Provider):
 
     # Editing session around an issue G01: the issues are stored in the table,
     # displayed by two layers added to the project
-    connection = QgsProviderRegistry.instance().providerMetadata("postgres").findConnection("test")
+    connection = get_required_postgis_connection("test")
     data = connection.executeSql("""
         INSERT INTO road_graph.editing_sessions (label, author, geom)
         SELECT 'Algorithms test', 'test', ST_Envelope(ST_Buffer(i.geom, 300))
@@ -4013,10 +4006,11 @@ def test_check_graph_algorithms(processing_provider: Provider):
     params = {"CONNECTION_NAME": "test", "SCHEMA": 0}
     try:
         output = processing.run(check_algorithm, params, feedback=LoggerProcessingFeedBack())
+        assert output is not None
         assert "OUTPUT_POINTS" not in output
         layers = editing_schema_layers(project, "graph_issues")
         assert len(layers) == 2
-        points = next(layer for layer in layers if layer.geometryType() == QgsWkbTypes.PointGeometry)
+        points = next(layer for layer in layers if layer.geometryType() == Qgis.GeometryType.Point)
         assert len(points.actions().actions()) == 3
         issue_ids = sorted(feature["id"] for feature in points.getFeatures())
         assert issue_ids
@@ -4032,6 +4026,7 @@ def test_check_graph_algorithms(processing_provider: Provider):
             {"CONNECTION_NAME": "test", "INPUT": points},
             feedback=LoggerProcessingFeedBack(),
         )
+        assert output is not None
         assert output["ERRORS"] == 0
     finally:
         project.removeMapLayers([layer.id() for layer in editing_schema_layers(project, "graph_issues")])
@@ -4179,8 +4174,7 @@ def test_graph_issues_actions(processing_provider: Provider, monkeypatch: pytest
     the roads of the issue are checked again, so the fixed issue is deleted. They also select the edges
     of an issue. An editing session is created around an issue G01, then dropped at the end of the test:
     the table of the issues is then empty."""
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
-    connection = metadata.findConnection("test")
+    connection = get_required_postgis_connection("test")
     project = QgsProject.instance()
 
     # Editing session around a touching issue G01, with crossing issues nearby
@@ -4223,7 +4217,7 @@ def test_graph_issues_actions(processing_provider: Provider, monkeypatch: pytest
         points = next(
             layer
             for layer in editing_schema_layers(project, "graph_issues")
-            if layer.geometryType() == QgsWkbTypes.PointGeometry
+            if layer.geometryType() == Qgis.GeometryType.Point
         )
         issues = list(points.getFeatures())
         touching = next(f for f in issues if json_dict(f["details"])["crossing_type"] == "touching")
@@ -4273,6 +4267,7 @@ def test_graph_issues_actions(processing_provider: Provider, monkeypatch: pytest
             {"CONNECTION_NAME": "test", "INPUT": points},
             feedback=LoggerProcessingFeedBack(),
         )
+        assert output is not None
         assert output["ERRORS"] == 0
     finally:
         project.removeMapLayers(
@@ -4289,8 +4284,7 @@ def test_merge_selected_edges_action():
     """The action Merge the 2 selected edges merges the selected edges of the editing session layer,
     in the transaction of the layers. An editing session is created around two consecutive edges of a road,
     then dropped at the end of the test."""
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
-    connection = metadata.findConnection("test")
+    connection = get_required_postgis_connection("test")
     project = QgsProject.instance()
 
     # Two consecutive edges of a road, joined by a node without any other edge
@@ -4350,8 +4344,7 @@ def test_run_fix_editing_mode_without_transaction():
     """The fixes of the issues are saved at once when the layers of the editing session are in editing mode
     without transaction, unless these layers have modifications which are not saved yet.
     An editing session is created around two issues G01, then dropped at the end of the test."""
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
-    connection = metadata.findConnection("test")
+    connection = get_required_postgis_connection("test")
     project = QgsProject.instance()
 
     # Editing session around two touching issues G01 close to each other

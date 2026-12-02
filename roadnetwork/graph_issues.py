@@ -21,21 +21,22 @@ from qgis.core import (
     QgsEditorWidgetSetup,
     QgsFeature,
     QgsFeatureRequest,
+    QgsLayerTreeGroup,
     QgsLineSymbol,
     QgsMarkerSymbol,
     QgsPalLayerSettings,
     QgsProcessingLayerPostProcessorInterface,
     QgsProject,
     QgsProviderConnectionException,
-    QgsProviderRegistry,
     QgsRuleBasedRenderer,
+    QgsSymbol,
     QgsTransaction,
     QgsVectorLayer,
     QgsVectorLayerSimpleLabeling,
-    QgsWkbTypes,
 )
 
 from .plugin_tools.i18n import tr
+from .processing.tools import get_postgis_connection
 
 # The issues can only be fixed in the editing session
 EDITING_SCHEMA = "road_graph_editing"
@@ -301,8 +302,7 @@ def run_fix_sql(connection_name: str, fix_call: str, project: QgsProject) -> tup
         return "error", error
 
     # Else run the fix with the connection
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
-    connection = metadata.findConnection(connection_name) if connection_name else None
+    connection = get_postgis_connection(connection_name)
     if not connection:
         return "error", tr("The PostgreSQL connection {} has not been found").format(connection_name)
     try:
@@ -392,8 +392,7 @@ def refresh_issues(
         reload_editing_layers(project, transaction)
         return ok, error
 
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
-    connection = metadata.findConnection(connection_name) if connection_name else None
+    connection = get_postgis_connection(connection_name)
     if not connection:
         return False, tr("The PostgreSQL connection {} has not been found").format(connection_name)
     try:
@@ -429,24 +428,28 @@ def add_issues_layers(project: QgsProject, connection_name: str, crs: QgsCoordin
             None,
         )
         if layer is None:
-            metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
-            connection = metadata.findConnection(connection_name)
+            connection = get_postgis_connection(connection_name)
+            if connection is None:
+                message = tr("The PostgreSQL connection {} has not been found")
+                raise ValueError(message.format(connection_name))
             uri = QgsDataSourceUri(connection.uri())
             # The lines layer only displays the issues with lines
             sql_filter = f'"{geometry_column}" IS NOT NULL' if geometry_column == ISSUES_LINES_COLUMN else ""
             uri.setDataSource(EDITING_SCHEMA, ISSUES_TABLE, geometry_column, sql_filter, "id")
             uri.setSrid(str(crs.postgisSrid()))
-            uri.setWkbType(
-                QgsWkbTypes.Point if geometry_column == ISSUES_POINTS_COLUMN else QgsWkbTypes.MultiLineString
-            )
+            is_points = geometry_column == ISSUES_POINTS_COLUMN
+            uri.setWkbType(Qgis.WkbType.Point if is_points else Qgis.WkbType.MultiLineString)
             layer = QgsVectorLayer(uri.uri(False), name, "postgres")
             project.addMapLayer(layer, False)
 
             # In the group of the edges layer of the editing session, above it, else at the top
             edges_layers = editing_schema_layers(project, "edges")
-            edges_node = project.layerTreeRoot().findLayer(edges_layers[0]) if edges_layers else None
-            group = edges_node.parent() if edges_node else project.layerTreeRoot()
-            group.insertLayer(0, layer)
+            root = project.layerTreeRoot()
+            edges_node = root.findLayer(edges_layers[0]) if root and edges_layers else None
+            parent = edges_node.parent() if edges_node else None
+            group = parent if isinstance(parent, QgsLayerTreeGroup) else root
+            if group:
+                group.insertLayer(0, layer)
         setup_issues_layer(layer, connection_name)
         layers.append(layer)
     return layers
@@ -497,12 +500,15 @@ def set_issue_fix_result(
 
         # Update the features of the issue, in the edit buffer if the layer is in editing mode
         request = QgsFeatureRequest().setFilterExpression(f'"id" = {int(issue_id)}')
-        for feature in layer.getFeatures(request):
+        features = layer.getFeatures(request)
+        provider = layer.dataProvider()
+        feature = QgsFeature()
+        while features is not None and features.nextFeature(feature):
             if layer.isEditable():
                 for index, value in attributes.items():
                     layer.changeAttributeValue(feature.id(), index, value)
-            else:
-                layer.dataProvider().changeAttributeValues({feature.id(): attributes})
+            elif provider:
+                provider.changeAttributeValues({feature.id(): attributes})
         layer.triggerRepaint()
 
 
@@ -588,7 +594,7 @@ def setup_issues_layer(layer: QgsVectorLayer, connection_name: str, run_id: Opti
             layer.setEditorWidgetSetup(index, QgsEditorWidgetSetup("ValueMap", {"map": value_map}))
 
     # Style: the fixed issues in grey, the other errors in red and the other warnings in orange
-    is_line = layer.geometryType() == QgsWkbTypes.LineGeometry
+    is_line = layer.geometryType() == Qgis.GeometryType.Line
     not_fixed = '("fix_status" IS NULL OR "fix_status" = \'error\')'
     root_rule = QgsRuleBasedRenderer.Rule(None)
     for label, expression, color in (
@@ -596,6 +602,7 @@ def setup_issues_layer(layer: QgsVectorLayer, connection_name: str, run_id: Opti
         (tr("Error"), f"\"severity\" = 'error' AND {not_fixed}", "227,26,28"),
         (tr("Warning"), f"\"severity\" = 'warning' AND {not_fixed}", "255,127,0"),
     ):
+        symbol: Optional[QgsSymbol]
         if is_line:
             symbol = QgsLineSymbol.createSimple({"color": color, "width": "1.2", "line_style": "dash"})
         else:

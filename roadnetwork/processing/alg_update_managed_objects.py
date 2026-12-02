@@ -11,6 +11,7 @@ from qgis.core import (
     QgsFeature,
     QgsFeatureSink,
     QgsGeometry,
+    QgsMapLayer,
     QgsProcessing,
     QgsProcessingAlgorithm,
     QgsProcessingException,
@@ -21,7 +22,6 @@ from qgis.core import (
     QgsProject,
     QgsProviderConnectionException,
     QgsProviderRegistry,
-    QgsVectorLayer,
     QgsWkbTypes,
 )
 
@@ -148,10 +148,14 @@ class UpdateManagedObjects(BaseProcessingAlgorithm):
             )
         )
 
-    def supportInPlaceEdit(self, layer: QgsVectorLayer) -> bool:
-        """Determine if the algorithm can be run in place on the given layer."""
+    def supportInPlaceEdit(self, layer: typing.Optional[QgsMapLayer]) -> bool:
+        """Determine if the algorithm can be run in place on the given layer.
+
+        :param layer: The layer
+        :return: True if the layer is spatial
+        """
         # must be spatial
-        return layer.isSpatial()
+        return layer is not None and layer.isSpatial()
 
     def hasRequiredFields(
         self, fields: list, geometry_type: str, update_policy: str
@@ -253,7 +257,7 @@ class UpdateManagedObjects(BaseProcessingAlgorithm):
         geometry_type: str,
         references: dict,
         pg_conn: PsycopgConnection,
-    ) -> QgsGeometry:
+    ) -> str:
         """
         Get the geometry of a feature from the database from its reference
         """

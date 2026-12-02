@@ -13,7 +13,9 @@ def display_message(title: str, message: str, level: Qgis.MessageLevel, duration
     """
     Display a message in the QGIS message bar.
     """
-    iface.messageBar().pushMessage(title, message, level=level, duration=duration)
+    # No message bar without the QGIS interface, for example in the tests
+    if iface:
+        iface.messageBar().pushMessage(title, message, level=level, duration=duration)
 
 
 def display_error_message(title: str, message: str):
@@ -38,7 +40,8 @@ def get_postgres_layer(layer_id: str, action_name: str) -> QgsVectorLayer | None
     if not layer.isValid():
         display_error_message(action_name, tr("The layer {} is not valid").format(layer.name()))
         return None
-    if layer.dataProvider().name() != "postgres":
+    provider = layer.dataProvider()
+    if provider is None or provider.name() != "postgres":
         display_error_message(action_name, tr("The layer {} is not a PostgreSQL layer").format(layer.name()))
         return None
 
@@ -52,7 +55,8 @@ def execute_sql_in_layer_transaction(layer: QgsVectorLayer, sql: str, action_nam
     The project must use the automatic transaction groups
     and the layer must be in editing mode.
     """
-    transaction = layer.dataProvider().transaction()
+    provider = layer.dataProvider()
+    transaction = provider.transaction() if provider else None
     if transaction is None:
         display_error_message(
             action_name,

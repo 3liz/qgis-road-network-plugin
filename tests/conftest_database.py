@@ -4,7 +4,7 @@ import os
 
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Optional, Sequence, cast
 
 import psycopg
 import pytest
@@ -47,7 +47,8 @@ def processing_provider() -> Provider:
     assert registry.algorithmById(f"{pr_id}:create_database_structure") is not None
     assert registry.algorithmById(f"{pr_id}:upgrade_database_structure") is not None
 
-    return provider
+    # The provider registered by the plugin
+    return cast("Provider", provider)
 
 
 @pytest.fixture(scope="session")

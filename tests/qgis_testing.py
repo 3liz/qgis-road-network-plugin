@@ -38,6 +38,8 @@ def install_logger_hook() -> None:
             logging.debug(arg)
 
     messageLog = QgsApplication.messageLog()
+    if messageLog is None:
+        return
     if QGIS_VERSION_INT < 40000:
         messageLog.messageReceived.connect(writelogmessage)
     else:
@@ -107,7 +109,7 @@ def _load_plugin(
 
 
 def _check_qgis_version(minver: Optional[str], maxver: Optional[str]) -> bool:
-    version = semver.Version.parse(Qgis.QGIS_VERSION.split("-", maxsplit=1)[0])
+    version = semver.Version.parse(Qgis.version().split("-", maxsplit=1)[0])
 
     def _version(ver: Optional[str]) -> semver.Version:
         if not ver:

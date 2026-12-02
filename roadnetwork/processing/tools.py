@@ -3,15 +3,18 @@ import re
 import shutil
 
 from pathlib import Path
-from typing import Any, List, Optional, Tuple, Union
+from typing import Any, List, Optional, Tuple, Union, cast
 
 from qgis.core import (
     Qgis,
+    QgsAbstractDatabaseProviderConnection,
     QgsCoordinateReferenceSystem,
     QgsCoordinateTransform,
     QgsCoordinateTransformContext,
     QgsDataSourceUri,
+    QgsExpressionContextScope,
     QgsExpressionContextUtils,
+    QgsProcessingException,
     QgsProject,
     QgsProviderConnectionException,
     QgsProviderRegistry,
@@ -20,6 +23,7 @@ from qgis.core import (
 from qgis.PyQt.QtCore import QVariant
 from qgis.PyQt.QtXml import QDomDocument, QDomElement
 
+from ..plugin_tools.i18n import tr
 from ..plugin_tools.resources import (
     plugin_name_normalized,
     plugin_path,
@@ -37,25 +41,75 @@ def set_connection_name(project: QgsProject, connection_name: str):
     QgsExpressionContextUtils.setProjectVariable(project, CONNECTION_NAME_CONTEXT_VAR, connection_name)
 
 
-def get_connection_name(project: QgsProject) -> str:
-    return QgsExpressionContextUtils.projectScope(project).variable(
-        CONNECTION_NAME_CONTEXT_VAR,
-    )
+def get_connection_name(project: Optional[QgsProject]) -> Optional[str]:
+    """Get the name of the PostgreSQL connection stored in the variables of a project.
+
+    :param project: The project
+    :return: The name of the connection, or None if it is not set
+    """
+    scope = QgsExpressionContextUtils.projectScope(project)
+    return scope.variable(CONNECTION_NAME_CONTEXT_VAR) if scope else None
+
+
+def scope_variable(scope: Optional[QgsExpressionContextScope], name: str) -> Any:
+    """Get the value of a variable of an expression context scope, for example the global scope.
+
+    :param scope: The scope, which can be None
+    :param name: The name of the variable
+    :return: The value of the variable, or None if the scope or the variable does not exist
+    """
+    return scope.variable(name) if scope else None
 
 
 def get_postgis_connection_list():
-    """Get a list of the PostGIS connection names"""
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
-    postgres_connections = metadata.connections()
-    return postgres_connections.keys()
+    """Get the names of the PostgreSQL connections.
+
+    :return: The names of the connections
+    """
+    registry = QgsProviderRegistry.instance()
+    metadata = registry.providerMetadata("postgres") if registry else None
+    if not metadata:
+        return []
+    return metadata.connections().keys()
 
 
-def get_postgis_connection_uri_from_name(connection_name: str) -> Optional[QgsDataSourceUri]:
+def get_postgis_connection(connection_name: Optional[str]) -> Optional[QgsAbstractDatabaseProviderConnection]:
+    """Get a PostgreSQL connection from its name.
+
+    :param connection_name: The name of the PostgreSQL connection
+    :return: The connection, or None if the name is empty or the connection is not found
     """
-    Return a QgsDatasourceUri from a PostgreSQL connection name
+    if not connection_name:
+        return None
+    registry = QgsProviderRegistry.instance()
+    metadata = registry.providerMetadata("postgres") if registry else None
+    if not metadata:
+        return None
+    # The connections of the PostgreSQL provider are database connections, which can run SQL
+    return cast("Optional[QgsAbstractDatabaseProviderConnection]", metadata.findConnection(connection_name))
+
+
+def get_required_postgis_connection(connection_name: Optional[str]) -> QgsAbstractDatabaseProviderConnection:
+    """Get a PostgreSQL connection from its name, for an algorithm which cannot run without it.
+
+    :param connection_name: The name of the PostgreSQL connection
+    :return: The connection
+    :raises QgsProcessingException: If the connection is not found
     """
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
-    connection = metadata.findConnection(connection_name)
+    connection = get_postgis_connection(connection_name)
+    if connection is None:
+        message = tr("The PostgreSQL connection {} has not been found")
+        raise QgsProcessingException(message.format(connection_name))
+    return connection
+
+
+def get_postgis_connection_uri_from_name(connection_name: Optional[str]) -> Optional[QgsDataSourceUri]:
+    """Get the data source URI of a PostgreSQL connection.
+
+    :param connection_name: The name of the PostgreSQL connection
+    :return: The URI, or None if the connection is not found
+    """
+    connection = get_postgis_connection(connection_name)
     if not connection:
         return None
 
@@ -63,11 +117,17 @@ def get_postgis_connection_uri_from_name(connection_name: str) -> Optional[QgsDa
 
 
 def fetch_data_from_sql_query(
-    connection_name: str, sql: str
+    connection_name: Optional[str], sql: str
 ) -> Union[Tuple[Any, None], Tuple[List[Any], str]]:
-    """Execute SQL and return the result."""
-    metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
-    connection = metadata.findConnection(connection_name)
+    """Execute a SQL query with a PostgreSQL connection.
+
+    :param connection_name: The name of the PostgreSQL connection
+    :param sql: The SQL query
+    :return: The rows and None, or an empty list and the error message
+    """
+    connection = get_postgis_connection(connection_name)
+    if not connection:
+        return [], tr("The PostgreSQL connection {} has not been found").format(connection_name)
 
     try:
         result = connection.executeSql(sql)

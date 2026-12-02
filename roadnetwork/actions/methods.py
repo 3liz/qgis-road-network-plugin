@@ -14,6 +14,7 @@ from qgis.PyQt.QtWidgets import QMessageBox
 from qgis.utils import iface
 
 from ..plugin_tools.i18n import tr
+from ..processing.tools import scope_variable
 from .tools import (
     display_error_message,
     display_message,
@@ -176,6 +177,9 @@ def display_edited_data(logged_ids: str):
         )
         return
 
+    # The edited data are flashed in the map canvas of the QGIS interface
+    if iface is None:
+        return
     canvas = iface.mapCanvas()
     project = QgsProject.instance()
 
@@ -248,7 +252,7 @@ def drop_editing_session(layer_id: str, editing_session_id: int):
     action_name = tr("Cannot drop the editing session")
 
     reply = QMessageBox.question(
-        iface.mainWindow(),
+        iface.mainWindow() if iface else None,
         tr("Drop editing session"),
         tr("Are you sure you want to delete this editing session and its related data ?"),
         QMessageBox.StandardButton.Yes,
@@ -270,8 +274,8 @@ def drop_editing_session(layer_id: str, editing_session_id: int):
         )
         return
 
-    listening = QgsExpressionContextUtils.projectScope(QgsProject.instance()).variable(
-        "road_network_listen_move_event"
+    listening = scope_variable(
+        QgsExpressionContextUtils.projectScope(QgsProject.instance()), "road_network_listen_move_event"
     )
     if listening == "True":
         display_message(

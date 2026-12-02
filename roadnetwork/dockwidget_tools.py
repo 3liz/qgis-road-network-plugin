@@ -28,6 +28,7 @@ from .processing.tools import (
     get_connection_name,
     get_postgis_connection_list,
     get_postgis_connection_uri_from_name,
+    scope_variable,
 )
 
 FORM_CLASS = load_ui("dockwidget_tools.ui")
@@ -110,21 +111,21 @@ class ToolsDockWidget(QgsDockWidget, QtWidgets.QDockWidget, FORM_CLASS):  # type
             item.setValue(str(road_code))
         # marker
         item = self.findChild(QgsFilterLineEdit, "marker" + suffix)
-        marker = 0
+        marker = "0"
         if item and item.value():
             marker = item.value()
         else:
             item.setValue(str(marker))
         # abscissa
         item = self.findChild(QgsFilterLineEdit, "abscissa" + suffix)
-        abscissa = 0.0
+        abscissa = "0.0"
         if item and item.value():
             abscissa = item.value()
         else:
             item.setValue(str(abscissa))
         # offset
         item = self.findChild(QgsFilterLineEdit, "offset" + suffix)
-        offset = 0.0
+        offset = "0.0"
         if item and item.value():
             offset = item.value()
         else:
@@ -180,7 +181,7 @@ class ToolsDockWidget(QgsDockWidget, QtWidgets.QDockWidget, FORM_CLASS):  # type
         pg_conn.close()
         # print(sql)
 
-        get_data = QgsExpressionContextUtils.globalScope().variable("roadnetwork_get_database_data")
+        get_data = scope_variable(QgsExpressionContextUtils.globalScope(), "roadnetwork_get_database_data")
         point = None
         if get_data == "yes" and connection_name in get_postgis_connection_list():
             result, _ = fetch_data_from_sql_query(connection_name, sql)

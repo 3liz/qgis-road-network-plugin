@@ -15,7 +15,7 @@ from qgis.core import (
     QgsProviderRegistry,
 )
 
-from ..tools import get_connection_name
+from ..tools import get_connection_name, get_required_postgis_connection
 from .base import BaseDatabaseAlgorithm, i18n, resources
 
 # Shorcut
@@ -144,8 +144,7 @@ class UpgradeDatabaseStructure(BaseDatabaseAlgorithm):
         run_migrations: bool,
         feedback: QgsProcessingFeedback,
     ) -> bool:
-        metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
-        connection = metadata.findConnection(connection_name)
+        connection = get_required_postgis_connection(connection_name)
         pg_conn = connect(QgsDataSourceUri(connection.uri()).connectionInfo())
 
         # Get database version

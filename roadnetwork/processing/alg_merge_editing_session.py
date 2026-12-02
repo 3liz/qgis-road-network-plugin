@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Optional
 
 from psycopg2 import connect
 from psycopg2.extensions import connection as PgConnection
@@ -13,14 +13,13 @@ from qgis.core import (
     QgsProcessingParameterProviderConnection,
     QgsProject,
     QgsProviderConnectionException,
-    QgsProviderRegistry,
     QgsVectorLayerJoinInfo,
 )
 
 from ..plugin_tools.i18n import tr
 from ..plugin_tools.resources import plugin_name_normalized
 from .base_algorithm import BaseProcessingAlgorithm
-from .tools import get_connection_name
+from .tools import get_connection_name, get_required_postgis_connection
 
 # Road graph tables merged from the editing session, in the order of the summary
 GRAPH_TABLES = ("roads", "edges", "nodes", "markers")
@@ -72,12 +71,11 @@ class MergeEditingSession(BaseProcessingAlgorithm):
         self.addOutput(QgsProcessingOutputString(self.OUTPUT_STRING, tr("Output message")))
 
     def getLastCreatedEditingSessionId(
-        self, status: str, parameters: dict[str, Any], context: QgsProcessingContext
+        self, status: str, parameters: dict[Optional[str], Any], context: QgsProcessingContext
     ) -> tuple:
         """Get the ID of the last editing session with status 'created'"""
         connection_name = self.parameterAsConnectionName(parameters, self.CONNECTION_NAME, context)
-        metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
-        connection = metadata.findConnection(connection_name)
+        connection = get_required_postgis_connection(connection_name)
         pg_conn = connect(QgsDataSourceUri(connection.uri()).connectionInfo())
         sql = (
             pg_sql.SQL("""
@@ -264,8 +262,7 @@ class MergeEditingSession(BaseProcessingAlgorithm):
     def processAlgorithm(self, parameters, context, feedback):
         # Get connection
         connection_name = self.parameterAsConnectionName(parameters, self.CONNECTION_NAME, context)
-        metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
-        connection = metadata.findConnection(connection_name)
+        connection = get_required_postgis_connection(connection_name)
         pg_conn = connect(QgsDataSourceUri(connection.uri()).connectionInfo())
         feedback.pushInfo(tr(f"Using connection : {connection_name}"))
 

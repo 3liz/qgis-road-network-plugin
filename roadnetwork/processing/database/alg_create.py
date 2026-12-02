@@ -16,7 +16,7 @@ from qgis.core import (
     QgsProviderRegistry,
 )
 
-from ..tools import get_connection_name
+from ..tools import get_connection_name, get_postgis_connection
 from .base import BaseDatabaseAlgorithm, i18n, resources
 
 # Shorcut
@@ -136,8 +136,7 @@ class CreateDatabaseStructure(BaseDatabaseAlgorithm):
         install_dir: Path,
         feedback: QgsProcessingFeedback,
     ):
-        metadata = QgsProviderRegistry.instance().providerMetadata("postgres")
-        connection = metadata.findConnection(connection_name)
+        connection = get_postgis_connection(connection_name)
         if not connection:
             raise QgsProcessingException(f"La connexion {connection_name} n'existe pas.")
 
