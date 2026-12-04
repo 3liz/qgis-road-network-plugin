@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.9.1 - 2026-12-04
+
+### Summary
+
+**Upgrade notes**
+
+* Run the algorithm `Upgrade database structure` to upgrade the database (migration 52)
+* Lizmap Web Client: upgrade the module lizmap-roadnetwork-module to the version 0.1.1
+
 ### Changed
 
 * **Managed objects**: road of a line without road code, offset and side taken at the middle of the line
