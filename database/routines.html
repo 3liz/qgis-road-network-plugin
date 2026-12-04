@@ -323,6 +323,17 @@
                                         <td><p>Updates managed objects geometries or references when the road graph changes. It uses the information stored in the road_graph.managed_objects table. The parameter _impacts, returned by the function get_editing_session_impacts, allows to update only the objects which may be impacted by the modifications of an editing session. All the objects of the given roads are updated if it is NULL.</p></td>
                                     </tr>
                                     <tr>
+                                        <td><a href="routines/fix_graph_move_marker__params_j_1e870605.html">fix_graph_move_marker(_params jsonb)</a></td>
+                                        <td>FUNCTION</td>
+                                        <td>plpgsql</td>
+                                        <td>false</td>
+                                        <td>jsonb</td>
+                                        <td>INVOKER</td>
+                                        <td><p>Action move_marker run by the function fix_graph_issue, to fix the issues of the check G10: move the first marker of a road to the start of the road.</p>
+<p>The parameter _params must contain the ids of the marker and of the first edge of the road, and the start point of the edge as EWKT: {&ldquo;marker_id&rdquo;: 12, &ldquo;edge_id&rdquo;: 34, &ldquo;point&rdquo;: &ldquo;SRID=2154;POINT(x y)&rdquo;}. The marker is moved to the start point of the edge: the triggers calculate again the references of the road.</p>
+<p>It returns a JSON object with the keys status (success, skipped if the marker does not exist anymore, is already at the start of the road, or if the edge does not start at the given point anymore) and message.</p></td>
+                                    </tr>
+                                    <tr>
                                         <td><a href="routines/get_edge_references__edge_id_in_a6aa623b.html">get_edge_references(_edge_id integer, _use_cache boolean DEFAULT false)</a></td>
                                         <td>FUNCTION</td>
                                         <td>plpgsql</td>
@@ -340,17 +351,6 @@
                                         <td>INVOKER</td>
                                         <td><p>Get the node of the given start or end point of an edge: the closest node less than 0.5 m from it, or the node with the lowest id if several nodes are at the same distance.</p>
 <p>If there is no node and _create is True, the node is created (its id can be NULL if a node already exists at the same place). The edges under the created node are split, even if they must not be cut at the intersections, unless the edge of the node must not be cut itself (session variable road.graph.edge.no.intersection.cutting). Used by the trigger function before_edge_insert_or_update.</p></td>
-                                    </tr>
-                                    <tr>
-                                        <td><a href="routines/fix_graph_move_marker__params_j_1e870605.html">fix_graph_move_marker(_params jsonb)</a></td>
-                                        <td>FUNCTION</td>
-                                        <td>plpgsql</td>
-                                        <td>false</td>
-                                        <td>jsonb</td>
-                                        <td>INVOKER</td>
-                                        <td><p>Action move_marker run by the function fix_graph_issue, to fix the issues of the check G10: move the first marker of a road to the start of the road.</p>
-<p>The parameter _params must contain the ids of the marker and of the first edge of the road, and the start point of the edge as EWKT: {&ldquo;marker_id&rdquo;: 12, &ldquo;edge_id&rdquo;: 34, &ldquo;point&rdquo;: &ldquo;SRID=2154;POINT(x y)&rdquo;}. The marker is moved to the start point of the edge: the triggers calculate again the references of the road.</p>
-<p>It returns a JSON object with the keys status (success, skipped if the marker does not exist anymore, is already at the start of the road, or if the edge does not start at the given point anymore) and message.</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/get_editing_session_impacts__ed_101beef5.html">get_editing_session_impacts(_editing_session_id integer)</a></td>
@@ -610,15 +610,6 @@
 <p>It only works in the editing schema, with road_graph_editing.refresh_graph_issues. It returns the number of issues found.</p></td>
                                     </tr>
                                     <tr>
-                                        <td><a href="routines/get_upper_roundabout_node_to_de_f8905d65.html">get_upper_roundabout_node_to_delete(_road_code text)</a></td>
-                                        <td>FUNCTION</td>
-                                        <td>plpgsql</td>
-                                        <td>false</td>
-                                        <td>integer</td>
-                                        <td>INVOKER</td>
-                                        <td><p>Get the roundabout node at the top of the circle. It only exists because QGIS creates a circle with a point at the top. We need to delete this node and merge edges around it. This function does nothing if no node is found at the exact top position of the circle.</p></td>
-                                    </tr>
-                                    <tr>
                                         <td><a href="routines/split_edge_by_node_edge_record__d434b826.html">split_edge_by_node(edge_record record, node_record record, minimum_distance_from_linestring real, maximum_distance_from_start_end_points real)</a></td>
                                         <td>FUNCTION</td>
                                         <td>plpgsql</td>
@@ -626,6 +617,15 @@
                                         <td>integer</td>
                                         <td>INVOKER</td>
                                         <td><p>Split an edge by a node. The node must be close enough to the edge and not too close from the edge start or end point. The function returns the id of the new created edge or null if the edge has not been split.</p></td>
+                                    </tr>
+                                    <tr>
+                                        <td><a href="routines/get_upper_roundabout_node_to_de_f8905d65.html">get_upper_roundabout_node_to_delete(_road_code text)</a></td>
+                                        <td>FUNCTION</td>
+                                        <td>plpgsql</td>
+                                        <td>false</td>
+                                        <td>integer</td>
+                                        <td>INVOKER</td>
+                                        <td><p>Get the roundabout node at the top of the circle. It only exists because QGIS creates a circle with a point at the top. We need to delete this node and merge edges around it. This function does nothing if no node is found at the exact top position of the circle.</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/aa_before_geometry_insert_or_up_4c6d4a8c.html">aa_before_geometry_insert_or_update()</a></td>
@@ -770,7 +770,9 @@
                                         <td>trigger</td>
                                         <td>INVOKER</td>
                                         <td><p>Trigger function allowing to update the references of an inserted or update managed object feature.</p>
-<p>For a line, the start and end references follow the road direction (start before end), even if the line is digitized in the opposite direction of the road.</p></td>
+<p>The references are calculated on the road of the feature, if its road code is not empty. Otherwise, the road is the closest one to the point, or to the middle of the line: the start of a line is often on an intersection, unlike its middle.</p>
+<p>When the geometry is updated but not the road code, for example when the road code is a read-only field of the form, the road code is replaced by the closest road if the feature has drifted away from its road: the point, or the middle of the line, is closer to another road, and more than 50 m away from its road, or farther from it than before by more than a tolerance. The tolerance is 10 m by default, and can be changed with the session variable road.graph.road.code.drift.tolerance. A road code changed by the update is always kept.</p>
+<p>For a line, the start and end references follow the road direction (start before end), even if the line is digitized in the opposite direction of the road. The offset and the side of a line are calculated at its middle.</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/fix_graph_mark_as_bridge__param_9395eed3.html">fix_graph_mark_as_bridge(_params jsonb)</a></td>
@@ -920,6 +922,17 @@
                                         <td>INVOKER</td>
                                         <td><p>Calculate the given road geometries used in linear referencing tools &amp; the road marker locations: * the simple linestring (no gaps) made by merging all edges linestrings after connecting edges * the multilinestring made by collecting all connectors between end and start points, which will help to remove them from linestrings to create the definitive geometry (with gaps) * the order of the edges, used by get_reference_from_point to avoid calculating it again for each point</p>
 <p>Cached data is stored in the temporary table road_cache, with one row per road, living only until COMMIT. Each call replaces the row of the given road: the cache of a road must be built again after any modification of its edges or markers in the same transaction, before using it. The functions using the cache fall back to the calculation without cache if the road is not in the cache.</p></td>
+                                    </tr>
+                                    <tr>
+                                        <td><a href="routines/get_geometry_reference_point__g_41eab1a2.html">get_geometry_reference_point(_geom geometry)</a></td>
+                                        <td>FUNCTION</td>
+                                        <td>plpgsql</td>
+                                        <td>true</td>
+                                        <td>geometry</td>
+                                        <td>INVOKER</td>
+                                        <td><p>Get the reference point of a geometry, used to find its road.</p>
+<p>It returns the point itself for a point (the first point for a multipoint), and the point at the middle of the length of a line. For a multiline, the length is the sum of the lengths of its parts, without the gaps between them. The middle of a line is rarely on an intersection, unlike its start.</p>
+<p>It returns NULL for an empty geometry.</p></td>
                                     </tr>
                                 </tbody>
                             </table>

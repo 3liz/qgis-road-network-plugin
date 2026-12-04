@@ -1731,6 +1731,20 @@ to calculate the geometries from the references.</p>
 <p>The trigger function <code>road_graph.calculate_managed_object_references</code> <strong>calculates the references</strong>
 of a managed object feature each time it is <strong>inserted</strong> or its <strong>geometry is updated</strong>.
 The table must be listed in <code>road_graph.managed_objects</code>, and have a <code>road_code</code> and a <code>geom</code> column.</p>
+<p>The road of the references is chosen as follows:</p>
+<ul>
+<li>if the column <code>road_code</code> is filled, the references are calculated <strong>on this road</strong>,</li>
+<li>if it is empty, the <strong>closest road</strong> to the point, or to the <strong>middle of the line</strong>, is used,
+  and the column <code>road_code</code> is filled. The start of a line is often on an intersection, unlike its middle,</li>
+<li>if the geometry is updated but not the column <code>road_code</code>, for example when this column is read-only
+  in the form, the road is replaced by the closest one when the feature has <strong>moved away from its road</strong>:
+  its point, or the middle of the line, is closer to another road, and more than 50 m away from its road,
+  or farther from it than before by more than <strong>10 m</strong>. A road code changed with the geometry is always kept.</li>
+</ul>
+<p>The offset and the side of a line are calculated at its middle.
+The tolerance of 10 m can be changed for the current session, for example to 20 m:</p>
+<div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">SET</span><span class="w"> </span><span class="n">road</span><span class="p">.</span><span class="n">graph</span><span class="p">.</span><span class="n">road</span><span class="p">.</span><span class="n">code</span><span class="p">.</span><span class="n">drift</span><span class="p">.</span><span class="n">tolerance</span><span class="w"> </span><span class="k">TO</span><span class="w"> </span><span class="s1">&#39;20&#39;</span><span class="p">;</span>
+</code></pre></div></td></tr></table></div>
 <p>The function <code>road_graph.add_managed_objects_triggers()</code> creates this trigger, named
 <code>trg_calculate_managed_object_references</code>, on <strong>every table</strong> listed in <code>road_graph.managed_objects</code>
 with the column <code>add_trigger_on_geom_change</code> set to <code>True</code>.
