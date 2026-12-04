@@ -184,6 +184,23 @@ The trigger function `road_graph.calculate_managed_object_references` **calculat
 of a managed object feature each time it is **inserted** or its **geometry is updated**.
 The table must be listed in `road_graph.managed_objects`, and have a `road_code` and a `geom` column.
 
+The road of the references is chosen as follows:
+
+* if the column `road_code` is filled, the references are calculated **on this road**,
+* if it is empty, the **closest road** to the point, or to the **middle of the line**, is used,
+  and the column `road_code` is filled. The start of a line is often on an intersection, unlike its middle,
+* if the geometry is updated but not the column `road_code`, for example when this column is read-only
+  in the form, the road is replaced by the closest one when the feature has **moved away from its road**:
+  its point, or the middle of the line, is closer to another road, and more than 50 m away from its road,
+  or farther from it than before by more than **10 m**. A road code changed with the geometry is always kept.
+
+The offset and the side of a line are calculated at its middle.
+The tolerance of 10 m can be changed for the current session, for example to 20 m:
+
+```sql
+SET road.graph.road.code.drift.tolerance TO '20';
+```
+
 The function `road_graph.add_managed_objects_triggers()` creates this trigger, named
 `trg_calculate_managed_object_references`, on **every table** listed in `road_graph.managed_objects`
 with the column `add_trigger_on_geom_change` set to `True`.

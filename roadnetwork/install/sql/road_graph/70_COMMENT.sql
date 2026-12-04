@@ -146,8 +146,20 @@ The functions using the cache fall back to the calculation without cache if the 
 -- FUNCTION calculate_managed_object_references()
 COMMENT ON FUNCTION road_graph.calculate_managed_object_references() IS 'Trigger function allowing to update the references of an inserted or update managed object feature.
 
+The references are calculated on the road of the feature, if its road code is not empty.
+Otherwise, the road is the closest one to the point, or to the middle of the line:
+the start of a line is often on an intersection, unlike its middle.
+
+When the geometry is updated but not the road code, for example when the road code is a read-only field
+of the form, the road code is replaced by the closest road if the feature has drifted away from its road:
+the point, or the middle of the line, is closer to another road, and more than 50 m away from its road,
+or farther from it than before by more than a tolerance. The tolerance is 10 m by default,
+and can be changed with the session variable road.graph.road.code.drift.tolerance.
+A road code changed by the update is always kept.
+
 For a line, the start and end references follow the road direction (start before end),
-even if the line is digitized in the opposite direction of the road.';
+even if the line is digitized in the opposite direction of the road.
+The offset and the side of a line are calculated at its middle.';
 
 
 -- FUNCTION check_graph(_checks text[], _road_codes text[], _options jsonb)
@@ -564,6 +576,16 @@ It returns a JSON array with one object per impacted road:
 * near_geom: the modified edges geometries, before and after the modifications, as hexadecimal EWKB,
 * marker_ranges: for each modified marker, the code of the previous marker and its code.
 The function get_managed_objects_impacts_filter uses this JSON to filter the managed objects to update.';
+
+
+-- FUNCTION get_geometry_reference_point(_geom geometry)
+COMMENT ON FUNCTION road_graph.get_geometry_reference_point(_geom geometry) IS 'Get the reference point of a geometry, used to find its road.
+
+It returns the point itself for a point (the first point for a multipoint), and the point at the middle
+of the length of a line. For a multiline, the length is the sum of the lengths of its parts,
+without the gaps between them. The middle of a line is rarely on an intersection, unlike its start.
+
+It returns NULL for an empty geometry.';
 
 
 -- FUNCTION get_managed_object_geometry_from_references(_road_code text, _start_marker_code integer, _start_abscissa real, _end_marker_code integer, _end_abscissa real, _offset real, _side text)

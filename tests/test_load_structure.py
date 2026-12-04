@@ -3016,6 +3016,154 @@ def test_trigger_managed_line_references_follow_road_direction(rollback_db_conne
     assert list(row) == [2, 200.0, 2, 600.0]
 
 
+def test_get_geometry_reference_point(rollback_db_connection: psycopg.Connection):
+    """The function get_geometry_reference_point returns the point itself, the first point of a multipoint,
+    or the middle of the length of a line, without the gaps between the parts of a multiline."""
+    cursor = rollback_db_connection.cursor()
+    cases = {
+        "POINT(1 2)": "POINT(1 2)",
+        "MULTIPOINT((1 2), (3 4))": "POINT(1 2)",
+        "LINESTRING(0 0, 10 0)": "POINT(5 0)",
+        "LINESTRING(0 0, 2 0, 2 8)": "POINT(2 3)",
+        # Parts of 4 m and 6 m: the middle is at 1 m on the second part, the gap is not counted
+        "MULTILINESTRING((0 0, 4 0), (10 0, 16 0))": "POINT(11 0)",
+        # Line without length: its first vertex
+        "LINESTRING(3 3, 3 3)": "POINT(3 3)",
+    }
+    for wkt, expected in cases.items():
+        cursor.execute(
+            "SELECT ST_AsText(road_graph.get_geometry_reference_point(ST_GeomFromText(%s, 2154)))",
+            (wkt,),
+        )
+        row = cursor.fetchone()
+        assert row is not None
+        assert row[0] == expected, wkt
+
+    # Empty or NULL geometry
+    cursor.execute("""
+        SELECT
+            road_graph.get_geometry_reference_point(NULL::geometry) IS NULL,
+            road_graph.get_geometry_reference_point('LINESTRING EMPTY'::geometry) IS NULL
+    """)
+    assert list(cursor.fetchone() or []) == [True, True]
+
+
+def test_trigger_managed_object_road_code_drift(rollback_db_connection: psycopg.Connection):
+    """The trigger trg_calculate_managed_object_references replaces the road code kept by an update
+    of the geometry by the closest road, only when the feature has drifted away from its road:
+    farther from it than before by more than the tolerance (10 m by default), or more than 50 m away.
+    A road code changed by the update is always kept.
+    The roads D62 and D279 cross at D62 13+522.
+    The changes are rolled back at the end of the test."""
+    cursor = rollback_db_connection.cursor()
+    cursor.execute("""
+        CREATE TRIGGER trg_calculate_managed_object_references
+        BEFORE INSERT OR UPDATE OF geom ON managed.demo_trees
+        FOR EACH ROW EXECUTE PROCEDURE road_graph.calculate_managed_object_references()
+    """)
+
+    def point(abscissa: float, offset: float) -> str:
+        """Get the WKT of the point of the road D62, at the given abscissa of the marker 13.
+
+        :param abscissa: The abscissa from the marker 13 of the road D62
+        :param offset: The offset on the right of the road
+        :return: The WKT of the point
+        """
+        cursor.execute(
+            """
+            SELECT ST_AsText(
+                (road_graph.get_road_point_from_reference('D62', 13, %s, %s, 'right')->>'geom')::geometry
+            )
+            """,
+            (abscissa, offset),
+        )
+        row = cursor.fetchone()
+        assert row is not None
+        return row[0]
+
+    def move(tree_id: int, wkt: str, road_code: Optional[str] = None) -> list:
+        """Move the tree, and change its road code if given.
+
+        :param tree_id: The id of the tree
+        :param wkt: The WKT of the new point
+        :param road_code: The new road code, or None to keep it
+        :return: The road code, the marker code and the rounded abscissa of the tree
+        """
+        cursor.execute(
+            """
+            UPDATE managed.demo_trees
+            SET geom = ST_GeomFromText(%s, 2154), road_code = Coalesce(%s, road_code)
+            WHERE id = %s
+            RETURNING road_code, marker_code, round(abscissa::numeric, 0)::float
+            """,
+            (wkt, road_code, tree_id),
+        )
+        row = cursor.fetchone()
+        assert row is not None
+        return list(row)
+
+    # Tree of the road D279, 2.9 m from it, and 1 m from the road D62 near the crossing:
+    # the road code given at the insertion is kept
+    cursor.execute(
+        """
+        INSERT INTO managed.demo_trees (species, road_code, geom)
+        VALUES ('Oak', 'D279', ST_GeomFromText(%s, 2154))
+        RETURNING id, road_code
+        """,
+        (point(525, 1),),
+    )
+    row = cursor.fetchone()
+    assert row is not None
+    tree_id = row[0]
+    assert row[1] == "D279"
+
+    # Moved by 3 m: 5.9 m from the road D279, still closer to the road D62, but less than 10 m farther
+    assert move(tree_id, point(528, 1))[0] == "D279"
+
+    # Moved along the road D62: 21.8 m from the road D279, more than 10 m farther than before
+    assert move(tree_id, point(560, 3)) == ["D62", 13, 560.0]
+
+    # Road code changed by the user with the geometry: kept, even if the road D62 is closer
+    assert move(tree_id, point(525, 1), "D279")[0] == "D279"
+
+    # Tolerance of the session variable: 30 m, the move along the road D62 keeps the road D279
+    cursor.execute("SET LOCAL road.graph.road.code.drift.tolerance TO '30'")
+    assert move(tree_id, point(560, 3))[0] == "D279"
+    cursor.execute("RESET road.graph.road.code.drift.tolerance")
+
+    # More than 50 m from the road D279: replaced, even if it was already far from it
+    assert move(tree_id, point(700, 0)) == ["D62", 13, 700.0]
+
+
+def test_trigger_managed_line_road_and_offset_at_middle(rollback_db_connection: psycopg.Connection):
+    """The trigger trg_calculate_managed_object_references calculates the road of a line without road code,
+    its offset and its side at the middle of the line, and not at its start, which can be on an intersection.
+    The roads D62 and D279 cross at D279 14+827.
+    The changes are rolled back at the end of the test."""
+    cursor = rollback_db_connection.cursor()
+    cursor.execute("""
+        CREATE TRIGGER trg_calculate_managed_object_references
+        BEFORE INSERT OR UPDATE OF geom ON managed.demo_safety_barriers
+        FOR EACH ROW EXECUTE PROCEDURE road_graph.calculate_managed_object_references()
+    """)
+    # Line of the road D279 from 14+600 to the crossing, 2 m on the left,
+    # digitized from the crossing: its start is on the road D62
+    cursor.execute("""
+        INSERT INTO managed.demo_safety_barriers (material, geom)
+        SELECT
+            'Metal',
+            ST_Multi(ST_Reverse(ST_GeometryN((
+                road_graph.get_road_substring_from_references('D279', 14, 600, 14, 827, 2, 'left')->>'geom'
+            )::geometry, 1)))
+        RETURNING
+            road_code, start_marker_code, round(start_abscissa::numeric, 0)::float,
+            end_marker_code, round(end_abscissa::numeric, 0)::float, round("offset"::numeric, 1)::float, side
+    """)
+    row = cursor.fetchone()
+    assert row is not None
+    assert list(row) == ["D279", 14, 600.0, 14, 827.0, 2.0, "left"]
+
+
 def test_trigger_update_managed_object_linked_geometries(rollback_db_connection: psycopg.Connection):
     """The trigger function update_managed_object_linked_geometries updates the lines
     which were connected to the start or the end of an updated line, to keep them connected.
@@ -3762,6 +3910,7 @@ def test_functions_search_path(rollback_db_connection: psycopg.Connection):
         "refresh_graph_issues": "jit=off",
         "reorder_multilinestring_parts": "jit=off",
         "get_managed_object_geometry_from_references": "search_path=public",
+        "get_geometry_reference_point": "search_path=public",
         "get_merged_geom_from_table_and_ids": "search_path=public",
         "get_reference_from_point": "search_path=public",
         "get_road_point_from_reference": "search_path=public",

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed
+
+* **Managed objects**: road of a line without road code, offset and side taken at the middle of the line
+* **Managed objects**: road code replaced by the closest road when the geometry moves away from its road
+  (more than 10 m farther, or more than 50 m away), unless the road code is changed too
+
 ## 0.9.0 - 2026-12-02
 
 ### Summary
