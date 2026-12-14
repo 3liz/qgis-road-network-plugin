@@ -1778,7 +1778,7 @@ This page gives the labels of the French interface, with the English text.</p>
 <h3 id="road-network-panel">Road network panel<a class="headerlink" href="#road-network-panel" title="Permanent link">#</a></h3>
 <p>The module adds a mini-dock named <strong>Graphe routier</strong> (<em>Road network</em>).
 It opens when the map loads.</p>
-<p><img alt="Lizmap Dock panel" src="../../media/lizmap/lizmap_dock_panel.png" /></p>
+<p><img alt="Road network panel, with the references of the clicked point" src="../media/lizmap/lizmap_dock_panel.jpg" /></p>
 <p>The panel contains a form with these fields:</p>
 <table>
 <thead>
@@ -1823,6 +1823,7 @@ fill the form, and the point is displayed on the map.</p>
 When the mouse moves over the map, a tooltip displays the references
 of the point under the cursor, for example <code>D1 - PR 3 + 250m (2m G)</code>.
 The values in the form are updated too.</p>
+<p><img alt="References of the point under the cursor" src="../media/lizmap/lizmap_dock_hover.jpg" /></p>
 <p>To limit the number of requests to the server:</p>
 <ul>
 <li>the module sends at most one request every 200 ms,</li>
@@ -1843,7 +1844,7 @@ At a smaller scale, a message asks the user to zoom in.</p>
 <p>When the user opens the Lizmap editing form for a <strong>point</strong> or <strong>line</strong> layer,
 the module adds a collapsible section above the form:
 <strong>Create the geometry from references</strong>.</p>
-<p><img alt="Lizmap editing geometry from references" src="../../media/lizmap/lizmap_editing_geometry_from_references.png" /></p>
+<p><img alt="Create the geometry of a line from references" src="../media/lizmap/lizmap_editing_geometry_from_references.jpg" /></p>
 <p>The fields depend on the geometry type of the layer:</p>
 <ul>
 <li><strong>Point layer</strong>: road, marker, abscissa, offset and side.</li>
@@ -1863,6 +1864,7 @@ so that a geometry created again keeps the road and the offset of the data:</p>
 </ul>
 <p>These values are only set when the form is opened, and again with the button <strong>Reset</strong>:
 the values changed by the user, or read from a modified geometry, are not replaced.</p>
+<p><img alt="References of an edited point" src="../media/lizmap/lizmap_editing_point.jpg" /></p>
 <h4 id="road-code-of-the-editing-form">Road code of the editing form<a class="headerlink" href="#road-code-of-the-editing-form" title="Permanent link">#</a></h4>
 <p>When the user chooses another road in the <strong>Route</strong> field, or creates the geometry,
 the road is copied into the field <code>road_code</code> of the editing form, if it exists.
