@@ -30,7 +30,7 @@ The module adds four tools:
 The module adds a mini-dock named **Graphe routier** (*Road network*).
 It opens when the map loads.
 
-![Lizmap Dock panel](../media/lizmap/lizmap_dock_panel.png)
+![Road network panel, with the references of the clicked point](../media/lizmap/lizmap_dock_panel.jpg)
 
 The panel contains a form with these fields:
 
@@ -56,6 +56,8 @@ When the mouse moves over the map, a tooltip displays the references
 of the point under the cursor, for example `D1 - PR 3 + 250m (2m G)`.
 The values in the form are updated too.
 
+![References of the point under the cursor](../media/lizmap/lizmap_dock_hover.jpg)
+
 To limit the number of requests to the server:
 
 * the module sends at most one request every 200 ms,
@@ -80,7 +82,7 @@ When the user opens the Lizmap editing form for a **point** or **line** layer,
 the module adds a collapsible section above the form:
 **Create the geometry from references**.
 
-![Lizmap editing geometry from references](../media/lizmap/lizmap_editing_geometry_from_references.png)
+![Create the geometry of a line from references](../media/lizmap/lizmap_editing_geometry_from_references.jpg)
 
 The fields depend on the geometry type of the layer:
 
@@ -102,6 +104,8 @@ so that a geometry created again keeps the road and the offset of the data:
 
 These values are only set when the form is opened, and again with the button **Reset**:
 the values changed by the user, or read from a modified geometry, are not replaced.
+
+![References of an edited point](../media/lizmap/lizmap_editing_point.jpg)
 
 #### Road code of the editing form
 
