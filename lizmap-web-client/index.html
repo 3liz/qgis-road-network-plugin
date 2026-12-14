@@ -1154,6 +1154,28 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#references-of-the-edited-feature" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        References of the edited feature
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#road-code-of-the-editing-form" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Road code of the editing form
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#buttons" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1276,6 +1298,17 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#troubleshooting" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Troubleshooting
+      
+    </span>
+  </a>
   
 </li>
       
@@ -1495,6 +1528,28 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#references-of-the-edited-feature" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        References of the edited feature
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#road-code-of-the-editing-form" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Road code of the editing form
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#buttons" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1617,6 +1672,17 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#troubleshooting" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Troubleshooting
+      
+    </span>
+  </a>
   
 </li>
       
@@ -1784,9 +1850,32 @@ the module adds a collapsible section above the form:
 <li><strong>Line layer</strong>: road, start marker and abscissa (<em>PR début</em>, <em>Abscisse début</em>),
   end marker and abscissa (<em>PR fin</em>, <em>Abscisse fin</em>), offset and side.</li>
 </ul>
-<p>If the editing form has a field named <code>road_code</code>, its value is copied
-into the <strong>Route</strong> field. If it has the fields <code>offset</code> and <code>side</code>, for example when an existing feature
-is edited, their values are copied into the offset and side fields: the geometry keeps the offset of the data.</p>
+<h4 id="references-of-the-edited-feature">References of the edited feature<a class="headerlink" href="#references-of-the-edited-feature" title="Permanent link">#</a></h4>
+<p>When an <strong>existing feature</strong> is edited, the fields are filled with its references,
+so that a geometry created again keeps the road and the offset of the data:</p>
+<ul>
+<li>the <strong>road</strong>, the <strong>offset</strong> and the <strong>side</strong> come from the fields <code>road_code</code>, <code>offset</code> and <code>side</code>
+  of the editing form, if they exist and are not empty,</li>
+<li>otherwise, they are read from the geometry of the feature: at the point, or at the <strong>middle of the line</strong>.
+  The start of a line is often on an intersection, unlike its middle,</li>
+<li>the <strong>markers</strong> and <strong>abscissas</strong> are always read from the geometry: at the point,
+  or at the start and end of the line, on the road of the feature, in the direction of the road.</li>
+</ul>
+<p>These values are only set when the form is opened, and again with the button <strong>Reset</strong>:
+the values changed by the user, or read from a modified geometry, are not replaced.</p>
+<h4 id="road-code-of-the-editing-form">Road code of the editing form<a class="headerlink" href="#road-code-of-the-editing-form" title="Permanent link">#</a></h4>
+<p>When the user chooses another road in the <strong>Route</strong> field, or creates the geometry,
+the road is copied into the field <code>road_code</code> of the editing form, if it exists.
+It is saved with the feature only if this field is <strong>editable</strong>, or <strong>hidden</strong> with the widget <em>Hidden</em> of QGIS.
+Lizmap does not save a read-only field: a field not editable in QGIS, or a field missing
+in the drag and drop form.</p>
+<div class="admonition tip">
+<p class="admonition-title">Tip</p>
+<p>To save the road chosen by the user without displaying the field, use the widget <em>Hidden</em>
+for the field <code>road_code</code> in the QGIS project. With a read-only field, the database
+replaces the road code by the closest road only when the geometry
+<a href="../user-guide/managed-objects/#automatic-calculation-of-the-references">moves away from its road</a>.</p>
+</div>
 <h4 id="buttons">Buttons<a class="headerlink" href="#buttons" title="Permanent link">#</a></h4>
 <table>
 <thead>
@@ -1802,7 +1891,7 @@ is edited, their values are copied into the offset and side fields: the geometry
 </tr>
 <tr>
 <td><strong>Reset</strong></td>
-<td>Deletes the drawn geometry and resets the reference fields.</td>
+<td>Deletes the drawn geometry, and sets again the references of the edited feature and its road code.</td>
 </tr>
 <tr>
 <td><strong>Edge</strong>, start row</td>
@@ -1890,8 +1979,27 @@ of the same layer.</p>
 <h2 id="installation">Installation<a class="headerlink" href="#installation" title="Permanent link">#</a></h2>
 <h3 id="1-install-the-module">1. Install the module<a class="headerlink" href="#1-install-the-module" title="Permanent link">#</a></h3>
 <p>Install the module <a href="https://github.com/3liz/lizmap-roadnetwork-module">lizmap-roadnetwork-module</a>
-in Lizmap Web Client 3.9 or 3.10, as explained in its README.
-The installation creates the group of users <strong>Road network Lizmap</strong>, with the right
+in Lizmap Web Client 3.9 or 3.10, as explained in its README, for example with Composer
+in the folder <code>lizmap/my-packages</code>:</p>
+<div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1</span>
+<span class="normal">2</span></pre></div></td><td class="code"><div><pre><span></span><code>cp<span class="w"> </span>-n<span class="w"> </span>lizmap/my-packages/composer.json.dist<span class="w"> </span>lizmap/my-packages/composer.json
+composer<span class="w"> </span>require<span class="w"> </span>--working-dir<span class="o">=</span>lizmap/my-packages<span class="w"> </span><span class="s2">&quot;lizmap/lizmap-roadnetwork-module&quot;</span>
+</code></pre></div></td></tr></table></div>
+<p>Then <strong>activate</strong> the module and run the installer, from the folder of Lizmap Web Client:</p>
+<div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1</span>
+<span class="normal">2</span>
+<span class="normal">3</span>
+<span class="normal">4</span></pre></div></td><td class="code"><div><pre><span></span><code>php<span class="w"> </span>lizmap/install/configurator.php<span class="w"> </span>roadnetwork
+php<span class="w"> </span>lizmap/install/installer.php
+./lizmap/install/clean_vartmp.sh
+./lizmap/install/set_rights.sh
+</code></pre></div></td></tr></table></div>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>Without the command <code>configurator.php</code>, the module is not activated: the tools are not displayed,
+without any message.</p>
+</div>
+<p>The installation creates the group of users <strong>Road network Lizmap</strong>, with the right
 <strong>Use the road network tools in the map</strong>. In the Lizmap administration, add the users to this group,
 or give this right to other groups: the tools are only loaded for the users with this right.</p>
 <h3 id="2-publish-the-layers">2. Publish the layers<a class="headerlink" href="#2-publish-the-layers" title="Permanent link">#</a></h3>
@@ -1974,7 +2082,8 @@ the module does not load the tools, and writes the reason in the Lizmap admin lo
 </table>
 <p><code>vertex_number</code> tells the module where to put the result:
 <code>-1</code> for the panel, <code>0</code> for the start point and <code>1</code> for the end point
-of the edited geometry.</p>
+of the edited geometry. The values <code>-2</code> to <code>-4</code> are used to read the references
+of the edited feature when the form is opened.</p>
 <h3 id="4-configure-the-module">4. Configure the module<a class="headerlink" href="#4-configure-the-module" title="Permanent link">#</a></h3>
 <p>The module is configured with variables of the QGIS project (<em>Project properties</em> &gt; <em>Variables</em>).
 It is used only for the projects with the variable <code>road_network_edges_layer_id</code>.</p>
@@ -2043,6 +2152,27 @@ in the <code>media/js/</code> folder of the Lizmap repository. To use the module
 <li>delete the files <code>road_network.js</code>, <code>road_network.css</code> and <code>road_network.csv</code> from the <code>media/js/</code> folder:
    otherwise, the tools may be started twice.</li>
 </ol>
+<h2 id="troubleshooting">Troubleshooting<a class="headerlink" href="#troubleshooting" title="Permanent link">#</a></h2>
+<p>If the <strong>Graphe routier</strong> panel is not displayed in the map, the module has not loaded the tools for this project.
+Look for the text <code>roadNetworkConfig</code> in the source of the map page: if it is missing, check the following points.</p>
+<p>These causes give <strong>no message</strong>:</p>
+<ul>
+<li>the module is not activated: run the command <code>configurator.php</code>, see <a href="#1-install-the-module">Install the module</a>,</li>
+<li>the user does not have the right <strong>Use the road network tools in the map</strong>: add the user to the group
+  <strong>Road network Lizmap</strong>, then log in again,</li>
+<li>the variable <code>road_network_edges_layer_id</code> is not a variable of the <strong>project</strong>
+  (<em>Project properties</em> &gt; <em>Variables</em>).</li>
+</ul>
+<p>The other causes are written in the <strong>Lizmap admin log</strong>, with the text <code>roadnetwork module</code>:</p>
+<ul>
+<li>the layer of the variable <code>road_network_edges_layer_id</code> does not exist in the project,
+  for example after the project has been created again with other layer IDs,</li>
+<li>the actions file <code>.qgs.action</code> is missing, or the actions of the <code>edges</code> layer are missing in it,</li>
+<li>the <code>edges</code> layer is not a PostgreSQL layer, or its database cannot be queried from Lizmap Web Client,</li>
+<li>the function <code>public.lizmap_get_data(json)</code> or <code>query_to_geojson(text)</code> is missing in the database.
+  The function <code>query_to_geojson</code> is searched without schema: it must be in the <code>search_path</code>
+  of the PostgreSQL user of Lizmap Web Client, for example in the schema <code>public</code>.</li>
+</ul>
 <h2 id="translations">Translations<a class="headerlink" href="#translations" title="Permanent link">#</a></h2>
 <p>The texts of the tools are in the module, in English and in French, and they are displayed
 in the language of the user interface of Lizmap.</p>
