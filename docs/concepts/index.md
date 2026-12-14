@@ -24,6 +24,13 @@ The road network is a **graph** built with **edges** and **nodes**:
 * an edge can have a **previous** edge and a **next** edge,
 * **intersecting edges** are cut by a **node** (if they are on the same level).
 
+A road can **end on itself**, without creating another road: its last edge ends at a node of the road (loop),
+or at its start (closed ring). This last edge has no next edge. A closed ring starts at its first marker,
+for example its marker 0. A road can also start on itself, with a loop before the rest of the road.
+
+At the node where the road passes twice, a point gets the references of the first passage of the road,
+whereas the end of a line following the loop gets the references of the end of the road.
+
 ![Edges and nodes graph](../media/concepts/edge_node_graph.png)
 
 ## Position and references

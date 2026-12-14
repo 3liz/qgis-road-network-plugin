@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+* **Graph**: a road can end on itself (loop) or on its start (closed ring), without a BIS road
+
+### Changed
+
+* **Graph**: an edge is not linked anymore to an edge of the road already linked to another edge
+* **References**: exact references at the end of the edges of the roundabouts
+* **Graph checks**: faster check G06
+
 ## 0.9.1 - 2026-12-04
 
 ### Summary

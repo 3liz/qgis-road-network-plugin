@@ -237,6 +237,7 @@ The check returns one issue, with the severity `warning`, for each node:
 * or between two edges of the same road (`node_type`: `two_edges`): one edge arrives at the node,
   and the other one leaves it. Are ignored the edges with different values of `no_intersection_cutting`,
   the two edges forming a loop, and the edges crossing each other, for example a loop ramp of an interchange.
+  The node where a closed ring starts and ends is useful: it is ignored.
 
 Two edges of the same road arriving both at the node, or leaving it both, are in opposite directions:
 this issue is found by the check of the reversed edges.
@@ -301,6 +302,11 @@ The check returns one issue for each road with edges whose next edge:
 
 The previous edge is checked the same way. The roundabouts are ignored.
 
+A road can end on itself: its last edge, ending at a node of the road (loop) or at its start (closed ring),
+must have no next edge, and the first edge of the loop follows the edge before the loop.
+A closed ring starts at the edge starting at its first marker, which has no previous edge.
+A road starting on itself, with a loop before the rest of the road, is checked the same way.
+
 When the road is interrupted, for example by a roundabout, the last edge before the gap and the first edge after it
 do not touch each other: only their link gives the order of the road. The last edge before the gap is linked to:
 
@@ -329,7 +335,9 @@ A road must be a line: its edges follow each other, without branches. The ramps 
 or the two carriageways of a road, must have their own road code. Else the order of the edges of the road,
 and so the references, cannot be calculated.
 
-The check returns one issue for each node with **more than two edges of the same road**. The roundabouts are ignored.
+The check returns one issue for each node with **more than two edges of the same road**. The roundabouts are ignored,
+and the node where a road ends on itself (loop): three edges of the road, the last edge of the road having
+no next edge. A road starting on itself is accepted the same way.
 The **main line** of the road at the node is given by the edge arriving at the node and the edge leaving it
 which are the most aligned: the other edges are the **branches**. The field `details` gives the number of edges
 at the node (`edge_count`), and the ids of the edges of the main line (`main_edge_ids`) and of the branches

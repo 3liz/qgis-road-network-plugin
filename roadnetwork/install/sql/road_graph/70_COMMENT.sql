@@ -78,6 +78,7 @@ Déplacement du noeud initial et terminal liés si besoin.
 Suppression des noeuds orphelins si besoin.
 Création des noeuds non existants à l''intersection avec les autres edges
 seulement pour les edges de même niveau
+Quand les liens du tronçon ferment un anneau, le lien vers le tronçon partant du premier repère de la route est supprimé.
 ';
 
 
@@ -115,6 +116,9 @@ During the modification of an edge, if the starting point of the edge is modifie
 we move marker 0 to this new starting point.
 When the geometry of an edge is only reversed, its start and end nodes are swapped,
 its previous and next edges are calculated again, and the marker 0 is not moved.
+The missing previous and next edges are chosen among the edges of the road touching the edge and not linked
+to another edge, without creating a cycle: the last edge of a road ending on itself has no next edge.
+A closed ring starts at the first marker of the road (see after_edge_insert_or_update).
 Finally, we calculate the references (marker, abscissa, cumulative) for the start and end of the edge
 based on its geometry and position on the road.
 ';
@@ -131,10 +135,11 @@ We also merge edges if the deleted node was between two edges.
 
 
 -- FUNCTION build_road_cached_objects(_road_code text)
-COMMENT ON FUNCTION road_graph.build_road_cached_objects(_road_code text) IS 'Calculate the given road geometries used in linear referencing tools & the road marker locations:
+COMMENT ON FUNCTION road_graph.build_road_cached_objects(_road_code text) IS 'Calculate the given road geometries used in linear referencing tools & the road marker locations (see get_road_linear_objects):
 * the simple linestring (no gaps) made by merging all edges linestrings after connecting edges
 * the multilinestring made by collecting all connectors between end and start points, which will help to remove them from linestrings to create the definitive geometry (with gaps)
 * the order of the edges, used by get_reference_from_point to avoid calculating it again for each point
+* the start and end locations of the edges along the simple linestring
 
 Cached data is stored in the temporary table road_cache, with one row per road, living only until COMMIT.
 Each call replaces the row of the given road: the cache of a road must be built again after any modification
@@ -229,6 +234,11 @@ used to calculate the references. The next edge of an edge is wrong when it does
 of the edge, whereas another edge of the road starts there, or when it is connected to another edge,
 or to the edge in the opposite direction. The previous edge is checked the same way. The roundabouts are ignored.
 
+A road can end on itself: the last edge of the road ends at a node of the road (loop), or at its start (closed ring).
+This last edge has no next edge, and the first edge of the loop follows the edge before the loop.
+A road starting on itself is checked the same way: its first edge has no previous edge.
+A closed ring starts at the edge starting at the first marker of the road, which has no previous edge.
+
 When the road is interrupted, for example by a roundabout, the last edge before the gap is linked to the first edge
 of the piece of road after it:
 
@@ -310,6 +320,8 @@ or the carriageways of a road using the code of the road.
 
 An issue is returned for each node with more than two edges of the same road. The roundabouts are ignored,
 and the edges starting and ending at the same node.
+A road can end on itself: its last edge, without next edge, ends at a node of the road (loop).
+This node, with three edges of the road, is not a branch. A road starting on itself is accepted the same way.
 The main line of the road at the node is given by the edge arriving at the node and the edge leaving it
 which are the most aligned: the other edges are the branches. The details give the number of edges at the node,
 and the ids of the edges of the main line and of the branches. The line of the issue shows the branches.
@@ -353,6 +365,8 @@ An issue is returned for each node without edge (only when all the roads are che
 and for each node between two edges of the same road which can be merged: one edge arrives at the node
 and the other one leaves it, with the same value of no_intersection_cutting, they do not form a loop,
 and they only touch each other at the node.
+The node where a closed ring starts is not useless: the arriving edge has no next edge,
+and the leaving edge has no previous edge (except for the roundabouts, whose edges have no links).
 The details give the node type (no_edge or two_edges) and the road code of the edges.
 
 The issue can be fixed with the action delete_node, which deletes the node: the triggers merge the two edges.';
@@ -556,8 +570,21 @@ The function is used to have a single point of maintenance for getting settings.
 COMMENT ON FUNCTION road_graph.get_downstream_multilinestring_from_reference(_road_code text, _marker_code integer, _abscissa real) IS 'Returns a JSON object with the given references and the MULTILINESTRING downstream road from given references to the road end.';
 
 
+-- FUNCTION get_edge_links_cycle(_edge_id integer, _previous_edge_id integer, _next_edge_id integer)
+COMMENT ON FUNCTION road_graph.get_edge_links_cycle(_edge_id integer, _previous_edge_id integer, _next_edge_id integer) IS 'Find the cycle created by the given previous and next edges of an edge, if any.
+
+The next edges are followed from the given next edge, and the previous edges from the given previous edge,
+using the stored links of the other edges. The given edge itself is not read from the table:
+the function can be used in a BEFORE trigger, before the links of the edge are stored.
+
+It returns the ids of the edges of the cycle, ending with the given edge, or NULL if there is no cycle.
+';
+
+
 -- FUNCTION get_edge_references(_edge_id integer, _use_cache boolean)
 COMMENT ON FUNCTION road_graph.get_edge_references(_edge_id integer, _use_cache boolean) IS 'Return the references of the given edge start and end point.
+The points are located on the part of the road made by the edge: the end of the last edge of a road ending
+on itself, or of a roundabout, gets the length of the road, and not the references of its first passage.
 Could be used to UPDATE the edges of a road.
 By default does not use road object cache store in a temporary table.
 This behaviour can be overriden by setting _use_cache TO True;
@@ -586,6 +613,18 @@ of the length of a line. For a multiline, the length is the sum of the lengths o
 without the gaps between them. The middle of a line is rarely on an intersection, unlike its start.
 
 It returns NULL for an empty geometry.';
+
+
+-- FUNCTION get_line_extremity_reference(_line geometry, _road_code text, _extremity text, _use_cache boolean)
+COMMENT ON FUNCTION road_graph.get_line_extremity_reference(_line geometry, _road_code text, _extremity text, _use_cache boolean) IS 'Calculate the references of the start or the end of a line (_extremity: start or end).
+
+The start of a multilinestring is the start of its first part, and its end is the end of its last part.
+With a road code, the extremity is located on the edge of the road closest to the line near the extremity:
+when the road passes several times at the extremity, for example at the node where a road ends on itself,
+the references follow the line, and not the first passage of the road.
+
+It returns the references as get_reference_from_point.
+';
 
 
 -- FUNCTION get_managed_object_geometry_from_references(_road_code text, _start_marker_code integer, _start_abscissa real, _end_marker_code integer, _end_abscissa real, _offset real, _side text)
@@ -618,19 +657,46 @@ Used by the trigger function before_edge_insert_or_update.';
 COMMENT ON FUNCTION road_graph.get_ordered_edges(_road_code text, _initial_id integer, _direction text) IS 'Get the list of edge id with order for a given road, edge and the direction (downtream or upstream). It always includes the given edge';
 
 
--- FUNCTION get_reference_from_point(_point geometry, _road_code text, _use_cache boolean)
-COMMENT ON FUNCTION road_graph.get_reference_from_point(_point geometry, _road_code text, _use_cache boolean) IS 'Calculate the references for the given point. The second parameter _road_code allows to narrow the search to the specified road.
-Since this method is heavily used and the calculation is costly, we can pass a third parameter _use_cache which allows to use a pre-generated cache (to be build before using this function).';
+-- FUNCTION get_reference_from_point(_point geometry, _road_code text, _use_cache boolean, _edge_id integer, _last_passage boolean)
+COMMENT ON FUNCTION road_graph.get_reference_from_point(_point geometry, _road_code text, _use_cache boolean, _edge_id integer, _last_passage boolean) IS 'Calculate the references for the given point. The second parameter _road_code allows to narrow the search to the specified road.
+Since this method is heavily used and the calculation is costly, we can pass a third parameter _use_cache which allows to use a pre-generated cache (to be build before using this function).
+
+When the road passes several times at the closest distance from the point, for example at the node
+where a road ends on itself, the first passage is used.
+With a road code, the parameter _edge_id gives the edge of the road on which the point must be located,
+and _last_passage allows to use the last passage on this edge, for example for the end of an edge ending on its start node.
+';
+
+
+-- FUNCTION get_road_linear_objects(_road_code text)
+COMMENT ON FUNCTION road_graph.get_road_linear_objects(_road_code text) IS 'Calculate the geometries of the given road used by the linear referencing tools, and the locations of its markers and edges:
+
+* the simple linestring (no gaps) made by merging all edges linestrings after connecting edges,
+* the multilinestring made by collecting all connectors between end and start points, which will help to remove them from linestrings to create the definitive geometry (with gaps),
+* the multilinestring of the edges,
+* the location of each marker along the simple linestring,
+* the order of the edges,
+* the start and end locations of each edge along the simple linestring.
+
+The locations are fractions of the length of the simple linestring.
+
+It returns one row, or no row if the road has no edge or no marker.
+';
 
 
 -- FUNCTION get_road_point_from_reference(_road_code text, _marker_code integer, _abscissa real, _offset real, _side text)
 COMMENT ON FUNCTION road_graph.get_road_point_from_reference(_road_code text, _marker_code integer, _abscissa real, _offset real, _side text) IS 'Returns a JSON object with the given references and the geometry of the corresponding point';
 
 
--- FUNCTION get_road_previous_marker_from_point(_road_code text, _point geometry, _use_cache boolean)
-COMMENT ON FUNCTION road_graph.get_road_previous_marker_from_point(_road_code text, _point geometry, _use_cache boolean) IS 'Get the closest upstream marker for the given road from a given point.
+-- FUNCTION get_road_previous_marker_from_point(_road_code text, _point geometry, _use_cache boolean, _edge_id integer, _last_passage boolean)
+COMMENT ON FUNCTION road_graph.get_road_previous_marker_from_point(_road_code text, _point geometry, _use_cache boolean, _edge_id integer, _last_passage boolean) IS 'Get the closest upstream marker for the given road from a given point.
 This function can use roads cached objects generated beforehand via function build_road_cached_objects.
 Or use a full SQL query with no use of temporary tables, depending of the paramter _use_cache
+
+The point is located along the road. When the road passes several times at the closest distance from the point,
+for example at the node where a road ends on itself, the first passage is used.
+If _edge_id is given, the point is located on the part of the road made by this edge,
+and the last passage on this part is used if _last_passage is True (end of an edge ending on its start node).
 
 Illustration
 |m0----m1----|  |-m2-m2b----m3----|    p3   m4  |--------m5---|
@@ -658,6 +724,15 @@ Example of output (the geom column is not shown):
           1 | D40           |           14 |         905.27 |          16361.8 |         15 |       396.15 |        16761.4 | downstream |  399.6
           2 | GIR_D40_D16-1 |            0 |              0 |                0 |          0 |        39.17 |          39.17 | downstream |  39.17
           3 | D16           |            0 |         716.82 |           716.82 |          0 |         1.62 |           1.62 | upstream   | 715.19
+';
+
+
+-- FUNCTION get_road_start_edge(_road_code text, _edge_ids integer[])
+COMMENT ON FUNCTION road_graph.get_road_start_edge(_road_code text, _edge_ids integer[]) IS 'Find, among the given edges of the road, the edge starting at the first marker of the road (less than 50 cm away).
+
+It is used to choose where a closed ring starts: this edge has no previous edge.
+
+It returns the id of the edge, or NULL if none of the given edges starts at the first marker.
 ';
 
 
@@ -692,6 +767,18 @@ This function does nothing if no node is found at the exact top position of the 
 
 -- FUNCTION import_data_from_template_tables(_source_schema text, _source_edges_table text, _source_markers_table text)
 COMMENT ON FUNCTION road_graph.import_data_from_template_tables(_source_schema text, _source_edges_table text, _source_markers_table text) IS 'Import data from the given schema and edges & markers source tables';
+
+
+-- FUNCTION locate_point_on_road_line(_line geometry, _point geometry, _min_location double precision, _max_location double precision, _last_passage boolean)
+COMMENT ON FUNCTION road_graph.locate_point_on_road_line(_line geometry, _point geometry, _min_location double precision, _max_location double precision, _last_passage boolean) IS 'Locate a point along a part of a linestring, between the two given locations (fractions of its length).
+
+When the line passes several times at the closest distance from the point, for example at the node
+where a road ends on itself, the first passage in the given part is used, or the last one if _last_passage is True.
+When the line passes only once (with a tolerance of 1 cm), the location of the point along the whole line is used,
+even if it is not in the given part.
+
+It returns the location of the point, as a fraction of the length of the whole linestring.
+';
 
 
 -- FUNCTION merge_edges(id_edge_a integer, id_edge_b integer)

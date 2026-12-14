@@ -40,7 +40,7 @@ drawn in the **direction of the road**.
 | `start_node` | integer | Identifier of the **start node** (upstream node), filled automatically |
 | `end_node` | integer | Identifier of the **end node** (downstream node), filled automatically |
 | `previous_edge_id` | integer | Identifier of the **previous edge** of the same road, filled automatically if an edge of the same road ends at the start node. Empty for the first edge of the road. |
-| `next_edge_id` | integer | Identifier of the **next edge** of the same road. Empty for the last edge of the road. |
+| `next_edge_id` | integer | Identifier of the **next edge** of the same road. Empty for the last edge of the road, even if it ends at a node of the road (road ending on itself). |
 | `start_marker` | integer | Code of the marker before the **start point** of the edge |
 | `start_abscissa` | real | Distance in meters between this marker and the start point |
 | `start_cumulative` | real | **Cumulative distance** in meters from the start of the road to the start point |

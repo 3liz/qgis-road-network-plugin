@@ -532,6 +532,8 @@ DECLARE
     edge_road record;
     is_roundabout boolean;
     previous_ref_calc_disabled text;
+    cycle_edge_ids integer[];
+    ring_start_edge_id integer;
 BEGIN
     -- Trigger disabled by session variable
     IF road_graph.get_current_setting('road.graph.disable.trigger', '0') = '1'
@@ -727,6 +729,41 @@ BEGIN
     END IF;
     -- Set back the value
     PERFORM set_config('road.graph.edge.ref.calc.disabled', previous_ref_calc_disabled, true);
+
+    -- When the links of the edge close a ring, the ring starts at the first marker of the road:
+    -- the link to the edge starting there is removed, so that the links never create a cycle.
+    -- The triggers are disabled: they would calculate again the removed links
+    IF NOT is_roundabout
+        AND (
+            TG_OP = 'INSERT'
+            OR Coalesce(OLD.previous_edge_id, -1) != Coalesce(NEW.previous_edge_id, -1)
+            OR Coalesce(OLD.next_edge_id, -1) != Coalesce(NEW.next_edge_id, -1)
+        )
+    THEN
+        cycle_edge_ids = road_graph.get_edge_links_cycle(NEW.id, NEW.previous_edge_id, NEW.next_edge_id);
+        IF cycle_edge_ids IS NOT NULL THEN
+            ring_start_edge_id = road_graph.get_road_start_edge(NEW.road_code, cycle_edge_ids);
+        END IF;
+        IF ring_start_edge_id IS NOT NULL THEN
+            PERFORM set_config('road.graph.disable.trigger', '1', true);
+            UPDATE road_graph.edges AS e
+            SET next_edge_id = NULL
+            WHERE e.road_code = NEW.road_code
+            AND e.next_edge_id = ring_start_edge_id
+            AND e.id = ANY(cycle_edge_ids)
+            ;
+            UPDATE road_graph.edges AS e
+            SET previous_edge_id = NULL
+            WHERE e.id = ring_start_edge_id
+            ;
+            PERFORM set_config('road.graph.disable.trigger', '0', true);
+            IF raise_notice IN ('info', 'debug') THEN
+                RAISE NOTICE '% AFTER edge % n° %, ring closed: link to the first edge n° % removed',
+                    repeat('    ', pg_trigger_depth()::integer), TG_OP, NEW.id, ring_start_edge_id
+                ;
+            END IF;
+        END IF;
+    END IF;
 
     -- For UPDATE, if the edge road_code has changed,
     -- we must also edit the previous and next edge ids of the old road edges
@@ -997,7 +1034,9 @@ BEGIN
                         ARRAY[
                             NEW.id,
                             NEW.previous_edge_id,
-                            CASE WHEN TG_OP = 'UPDATE' THEN OLD.previous_edge_id END
+                            CASE WHEN TG_OP = 'UPDATE' THEN OLD.previous_edge_id END,
+                            -- the first edge of a closed ring: all the edges of the road are updated
+                            ring_start_edge_id
                         ]
                     )
                 ;
@@ -1027,6 +1066,7 @@ Déplacement du noeud initial et terminal liés si besoin.
 Suppression des noeuds orphelins si besoin.
 Création des noeuds non existants à l''intersection avec les autres edges
 seulement pour les edges de même niveau
+Quand les liens du tronçon ferment un anneau, le lien vers le tronçon partant du premier repère de la route est supprimé.
 ';
 
 
@@ -1394,6 +1434,8 @@ DECLARE
     is_roundabout boolean;
     has_changed_road_code boolean;
     is_reversed boolean;
+    starts_at_road_start boolean;
+    chosen_links record;
 	v_sqlstate text;
 	v_message text;
 	v_context text;
@@ -1549,34 +1591,123 @@ BEGIN
 
     -- Calculate previous_edge_id and next_edge_id values
     -- for touching edges if the road_code has not changed
+    -- The given values are kept. The missing ones are chosen among the touching edges of the road
+    -- which are not already linked to another edge, so that the links never create a cycle:
+    -- the last edge of a road ending on itself (loop) has no next edge.
+    -- When the edge closes a ring, the cycle is accepted only if it contains another edge starting
+    -- at the first marker of the road: the trigger after_edge_insert_or_update then removes the link
+    -- to this edge, which becomes the first edge of the road
     IF NOT is_roundabout AND NOT has_changed_road_code
+        AND (NEW.previous_edge_id IS NULL OR NEW.next_edge_id IS NULL)
     THEN
-        IF NEW.previous_edge_id IS NULL THEN
-            -- Get the previous edge
-            NEW.previous_edge_id = (
-                SELECT e.id
-                FROM road_graph.edges AS e
-                WHERE e.road_code = NEW.road_code
-                AND e.end_node = NEW.start_node
-                -- not the edge itself, whose old row is still in the table, for example when it is reversed
-                AND e.id != NEW.id
-                ORDER BY e.id
+        -- Does the edge start at the first marker of the road ? It then has no previous edge in a ring
+        starts_at_road_start = EXISTS (
+            SELECT 1
+            FROM (
+                SELECT m.geom
+                FROM road_graph.markers AS m
+                WHERE m.road_code = NEW.road_code
+                ORDER BY m.code, m.abscissa
                 LIMIT 1
-            );
-        END IF;
-        IF NEW.next_edge_id IS NULL THEN
-            -- Get the next edge
-            NEW.next_edge_id = (
-                SELECT e.id
-                FROM road_graph.edges AS e
-                WHERE e.road_code = NEW.road_code
-                AND e.start_node = NEW.end_node
-                -- not the edge itself, whose old row is still in the table, for example when it is reversed
-                AND e.id != NEW.id
-                ORDER BY e.id
-                LIMIT 1
-            );
-        END IF;
+            ) AS m
+            WHERE ST_DWithin(start_point, m.geom, 0.50)
+        );
+
+        WITH
+        -- Candidates for the previous edge: the given one, or the free edges of the road ending at its start node.
+        -- An edge is free if it has no next edge, or if its next edge is this edge,
+        -- or if its next edge does not start at its end node anymore (wrong link)
+        -- The old row of the edge itself is still in the table for an UPDATE, for example when it is reversed
+        previous_candidates AS (
+            SELECT NEW.previous_edge_id AS id
+            WHERE NEW.previous_edge_id IS NOT NULL
+            UNION ALL
+            SELECT e.id
+            FROM road_graph.edges AS e
+            WHERE NEW.previous_edge_id IS NULL
+            AND e.road_code = NEW.road_code
+            AND e.end_node = NEW.start_node
+            AND e.id != NEW.id
+            AND (
+                e.next_edge_id IS NULL
+                OR e.next_edge_id = NEW.id
+                OR NOT EXISTS (
+                    SELECT 1
+                    FROM road_graph.edges AS x
+                    WHERE x.id = e.next_edge_id
+                    AND x.road_code = e.road_code
+                    AND x.start_node = e.end_node
+                )
+            )
+            UNION ALL
+            -- no previous edge
+            SELECT NULL::integer
+            WHERE NEW.previous_edge_id IS NULL
+        ),
+        -- Candidates for the next edge: the given one, or the free edges of the road starting at its end node
+        next_candidates AS (
+            SELECT NEW.next_edge_id AS id
+            WHERE NEW.next_edge_id IS NOT NULL
+            UNION ALL
+            SELECT e.id
+            FROM road_graph.edges AS e
+            WHERE NEW.next_edge_id IS NULL
+            AND e.road_code = NEW.road_code
+            AND e.start_node = NEW.end_node
+            AND e.id != NEW.id
+            AND (
+                e.previous_edge_id IS NULL
+                OR e.previous_edge_id = NEW.id
+                OR NOT EXISTS (
+                    SELECT 1
+                    FROM road_graph.edges AS x
+                    WHERE x.id = e.previous_edge_id
+                    AND x.road_code = e.road_code
+                    AND x.end_node = e.start_node
+                )
+            )
+            UNION ALL
+            -- no next edge
+            SELECT NULL::integer
+            WHERE NEW.next_edge_id IS NULL
+        ),
+        -- Each combination, with the cycle it creates
+        combinations AS (
+            SELECT
+                p.id AS previous_edge_id,
+                n.id AS next_edge_id,
+                road_graph.get_edge_links_cycle(NEW.id, p.id, n.id) AS cycle
+            FROM previous_candidates AS p
+            CROSS JOIN next_candidates AS n
+        )
+        SELECT INTO chosen_links
+            c.previous_edge_id, c.next_edge_id
+        FROM combinations AS c
+        WHERE TRUE
+        -- No previous edge for an edge starting at the first marker of the road, when it would close a ring
+        AND NOT (
+            starts_at_road_start AND c.cycle IS NOT NULL
+            AND NEW.previous_edge_id IS NULL AND c.previous_edge_id IS NOT NULL
+        )
+        -- No cycle, unless another edge of the cycle starts at the first marker of the road,
+        -- and is not the next edge, whose link would be removed just after its creation
+        AND (
+            c.cycle IS NULL
+            OR road_graph.get_road_start_edge(
+                NEW.road_code,
+                array_remove(array_remove(c.cycle, NEW.id), c.next_edge_id)
+            ) IS NOT NULL
+        )
+        ORDER BY
+            -- as many links as possible
+            (c.previous_edge_id IS NOT NULL)::integer + (c.next_edge_id IS NOT NULL)::integer DESC,
+            -- the previous edge rather than the next edge
+            (c.previous_edge_id IS NOT NULL) DESC,
+            c.previous_edge_id, c.next_edge_id
+        LIMIT 1
+        ;
+        NEW.previous_edge_id = chosen_links.previous_edge_id;
+        NEW.next_edge_id = chosen_links.next_edge_id;
     END IF;
 
     -- Move marker 0 if needed
@@ -1690,6 +1821,9 @@ During the modification of an edge, if the starting point of the edge is modifie
 we move marker 0 to this new starting point.
 When the geometry of an edge is only reversed, its start and end nodes are swapped,
 its previous and next edges are calculated again, and the marker 0 is not moved.
+The missing previous and next edges are chosen among the edges of the road touching the edge and not linked
+to another edge, without creating a cycle: the last edge of a road ending on itself has no next edge.
+A closed ring starts at the first marker of the road (see after_edge_insert_or_update).
 Finally, we calculate the references (marker, abscissa, cumulative) for the start and end of the edge
 based on its geometry and position on the road.
 ';
@@ -1820,7 +1954,8 @@ BEGIN
             closing_multilinestring geometry,
             edges_multilinestring geometry,
             marker_locations jsonb,
-            edge_orders jsonb
+            edge_orders jsonb,
+            edge_locations jsonb
         ) ON COMMIT DROP;
     END IF;
 
@@ -1837,87 +1972,12 @@ BEGIN
 
     INSERT INTO road_cache (
         road_code, simple_linestring, closing_multilinestring, edges_multilinestring,
-        marker_locations, edge_orders
+        marker_locations, edge_orders, edge_locations
     )
-        WITH
-        ordered_edges AS (
-            -- get road ordered edges (use previous and next edge ids)
-            SELECT o.id, o.road_code, o.edge_order, o.geom
-            FROM road_graph.get_ordered_edges(_road_code, -1, 'downstream') AS o
-        ),
-        touching_edges AS (
-            -- For each edge, add a line at the end of it
-            -- from the previous edge (lag) end point
-            -- to the edge start_point
-            SELECT
-                o.id, o.road_code, o.edge_order,
-                -- closing lines between last end point and edge start point
-                ST_MakeLine(
-                        Coalesce(
-                            ST_EndPoint(LAG(o.geom) OVER(ORDER BY edge_order)),
-                            ST_StartPoint(o.geom)
-                        ),
-                        ST_StartPoint(o.geom)
-                ) AS closing_line,
-                -- Merge closing lines and edge geometry
-                ST_LineMerge(ST_Union(
-                    ST_MakeLine(
-                        Coalesce(
-                            ST_EndPoint(LAG(o.geom) OVER(ORDER BY edge_order)),
-                            ST_StartPoint(o.geom)
-                        ),
-                        ST_StartPoint(o.geom)
-                    ),
-                    o.geom
-                )) AS geom,
-                o.geom AS edge_geom
-            FROM ordered_edges AS o
-            ORDER BY o.edge_order
-        ),
-        road_line AS (
-            -- Create a single linestring by merging all edge augmented linestrings
-            SELECT
-                max(t.road_code) AS road_code,
-                ST_MakeLine(t.geom ORDER BY t.edge_order) AS geom,
-                ST_CollectionExtract(
-                    ST_MakeValid(
-                        ST_Multi(ST_Collect(t.closing_line ORDER BY t.edge_order))
-                    ),
-                    2
-                ) AS closing_multilinestring,
-                ST_CollectionExtract(
-                    ST_MakeValid(
-                        ST_Multi(ST_Collect(t.edge_geom ORDER BY t.edge_order))
-                    ),
-                    2
-                )  AS edges_multilinestring
-            FROM touching_edges AS t
-        )
-        SELECT
-            _road_code AS road_code,
-            l.geom AS simple_linestring,
-            l.closing_multilinestring,
-            l.edges_multilinestring,
-            jsonb_object_agg(
-                m.id,
-                ST_LineLocatePoint(l.geom, m.geom)
-            ) AS marker_locations,
-            -- Order of the edges, used to choose between two edges at the same distance from a point
-            (
-                SELECT jsonb_object_agg(eo.id, eo.edge_order)
-                FROM (
-                    SELECT o.id, min(o.edge_order) AS edge_order
-                    FROM ordered_edges AS o
-                    GROUP BY o.id
-                ) AS eo
-            ) AS edge_orders
-        FROM
-            road_line as l,
-            road_graph.markers AS m
-        WHERE TRUE
-        AND m.road_code = _road_code
-        AND l.road_code = _road_code
-        GROUP BY l.geom, l.closing_multilinestring, l.edges_multilinestring
+    SELECT
+        o.road_code, o.simple_linestring, o.closing_multilinestring, o.edges_multilinestring,
+        o.marker_locations, o.edge_orders, o.edge_locations
+    FROM road_graph.get_road_linear_objects(_road_code) AS o
     ;
 
     RETURN TRUE;
@@ -1927,10 +1987,11 @@ $$;
 
 
 -- FUNCTION build_road_cached_objects(_road_code text)
-COMMENT ON FUNCTION road_graph.build_road_cached_objects(_road_code text) IS 'Calculate the given road geometries used in linear referencing tools & the road marker locations:
+COMMENT ON FUNCTION road_graph.build_road_cached_objects(_road_code text) IS 'Calculate the given road geometries used in linear referencing tools & the road marker locations (see get_road_linear_objects):
 * the simple linestring (no gaps) made by merging all edges linestrings after connecting edges
 * the multilinestring made by collecting all connectors between end and start points, which will help to remove them from linestrings to create the definitive geometry (with gaps)
 * the order of the edges, used by get_reference_from_point to avoid calculating it again for each point
+* the start and end locations of the edges along the simple linestring
 
 Cached data is stored in the temporary table road_cache, with one row per road, living only until COMMIT.
 Each call replaces the row of the given road: the cache of a road must be built again after any modification
@@ -2067,24 +2128,10 @@ BEGIN
         END IF;
 
         -- Get the references of the start & end points, on the road of the line
-        start_references = road_graph.get_reference_from_point(
-            CASE
-                WHEN lower(GeometryType(NEW.geom)) = 'linestring'
-                    THEN ST_StartPoint(NEW.geom)
-                -- hopefully the last part is really the end part of the multilinestring
-                ELSE ST_StartPoint(ST_GeometryN(NEW.geom, 1))
-            END,
-            object_road_code
-        );
-        end_references = road_graph.get_reference_from_point(
-            CASE
-                WHEN lower(GeometryType(NEW.geom)) = 'linestring'
-                    THEN ST_EndPoint(NEW.geom)
-                -- hopefully the last part is really the end part of the multilinestring
-                ELSE ST_EndPoint(ST_GeometryN(NEW.geom, ST_NumGeometries(NEW.geom)))
-            END,
-            object_road_code
-        );
+        -- (start of the first part and end of the last part of a multilinestring),
+        -- following the line where the road passes twice (road ending on itself)
+        start_references = road_graph.get_line_extremity_reference(NEW.geom, object_road_code, 'start');
+        end_references = road_graph.get_line_extremity_reference(NEW.geom, object_road_code, 'end');
 
         -- The references of the managed lines follow the road direction (start before end),
         -- like in the function update_table_references_from_geometries:
@@ -2643,38 +2690,135 @@ BEGIN
         AND (_road_codes IS NULL OR e.road_code = ANY(_road_codes))
     ),
     -- Edges connected to each edge by the nodes: the number of edges of the road starting at its end node,
-    -- and ending at its start node, and the connected edge when there is only one
+    -- and ending at its start node, and the connected edge when there is only one.
+    -- Joins and not subqueries: the CTE road_edges has no index
     counted AS MATERIALIZED (
         SELECT
             e.*,
-            (
-                SELECT count(*)
-                FROM road_edges AS n
-                WHERE n.road_code = e.road_code AND n.start_node = e.end_node AND n.id != e.id
-            ) AS next_count,
-            (
-                SELECT min(n.id)
-                FROM road_edges AS n
-                WHERE n.road_code = e.road_code AND n.start_node = e.end_node AND n.id != e.id
-            ) AS first_next_id,
-            (
-                SELECT count(*)
-                FROM road_edges AS p
-                WHERE p.road_code = e.road_code AND p.end_node = e.start_node AND p.id != e.id
-            ) AS previous_count,
-            (
-                SELECT min(p.id)
-                FROM road_edges AS p
-                WHERE p.road_code = e.road_code AND p.end_node = e.start_node AND p.id != e.id
-            ) AS first_previous_id
+            Coalesce(nx.edge_count, 0) AS next_count,
+            nx.first_id AS first_next_id,
+            Coalesce(pv.edge_count, 0) AS previous_count,
+            pv.first_id AS first_previous_id
         FROM road_edges AS e
+        LEFT JOIN (
+            SELECT a.id, count(*) AS edge_count, min(n.id) AS first_id
+            FROM road_edges AS a
+            JOIN road_edges AS n
+                ON n.road_code = a.road_code AND n.start_node = a.end_node AND n.id != a.id
+            GROUP BY a.id
+        ) AS nx ON nx.id = e.id
+        LEFT JOIN (
+            SELECT a.id, count(*) AS edge_count, min(p.id) AS first_id
+            FROM road_edges AS a
+            JOIN road_edges AS p
+                ON p.road_code = a.road_code AND p.end_node = a.start_node AND p.id != a.id
+            GROUP BY a.id
+        ) AS pv ON pv.id = e.id
     ),
-    connected AS MATERIALIZED (
+    connected_by_nodes AS MATERIALIZED (
         SELECT
             c.*,
             CASE WHEN c.next_count = 1 THEN c.first_next_id END AS connected_next_id,
             CASE WHEN c.previous_count = 1 THEN c.first_previous_id END AS connected_previous_id
         FROM counted AS c
+    ),
+    -- Edges starting at the first marker of their road: start of a closed ring
+    road_start_edges AS MATERIALIZED (
+        SELECT DISTINCT ON (e.road_code) e.id
+        FROM (
+            SELECT DISTINCT ON (m.road_code) m.road_code, m.geom
+            FROM road_graph.markers AS m
+            WHERE (_road_codes IS NULL OR m.road_code = ANY(_road_codes))
+            ORDER BY m.road_code, m.code, m.abscissa
+        ) AS m
+        JOIN road_edges AS e
+            ON e.road_code = m.road_code
+            AND ST_DWithin(ST_StartPoint(e.geom), m.geom, 0.50)
+        ORDER BY e.road_code, ST_Distance(ST_StartPoint(e.geom), m.geom), e.id
+    ),
+    -- Edges closing a loop of a road ending on itself: the edges connected after the edge lead back to it.
+    -- The loop starts at an edge whose start node is also the end node of another edge of the road (lasso),
+    -- or at the edge starting at the first marker of the road (closed ring).
+    -- The edge closing the loop is the last edge of the road: it has no next edge
+    closing_walk (loop_edge_id, id, path) AS (
+        SELECT c.id, c.connected_next_id, ARRAY[c.connected_next_id]
+        FROM connected_by_nodes AS c
+        JOIN connected_by_nodes AS n
+            ON n.id = c.connected_next_id
+        WHERE n.previous_count >= 2
+        OR n.id IN (SELECT rs.id FROM road_start_edges AS rs)
+        UNION ALL
+        SELECT w.loop_edge_id, c.connected_next_id, w.path || c.connected_next_id
+        FROM closing_walk AS w
+        JOIN connected_by_nodes AS c
+            ON c.id = w.id
+        WHERE w.id != w.loop_edge_id
+        AND c.connected_next_id IS NOT NULL
+        AND NOT c.connected_next_id = ANY(w.path)
+    ),
+    -- Edges opening a loop of a road starting on itself: the edges connected before the edge lead back to it.
+    -- The loop ends at an edge whose end node is also the start node of another edge of the road,
+    -- or the edge opening the loop starts at the first marker of the road (closed ring).
+    -- The edge opening the loop is the first edge of the road: it has no previous edge
+    opening_walk (loop_edge_id, id, path) AS (
+        SELECT c.id, c.connected_previous_id, ARRAY[c.connected_previous_id]
+        FROM connected_by_nodes AS c
+        JOIN connected_by_nodes AS p
+            ON p.id = c.connected_previous_id
+        WHERE p.next_count >= 2
+        OR c.id IN (SELECT rs.id FROM road_start_edges AS rs)
+        UNION ALL
+        SELECT w.loop_edge_id, c.connected_previous_id, w.path || c.connected_previous_id
+        FROM opening_walk AS w
+        JOIN connected_by_nodes AS c
+            ON c.id = w.id
+        WHERE w.id != w.loop_edge_id
+        AND c.connected_previous_id IS NOT NULL
+        AND NOT c.connected_previous_id = ANY(w.path)
+    ),
+    -- Links between connected edges which would create a cycle, and are not expected
+    loop_links AS MATERIALIZED (
+        SELECT DISTINCT c.id AS from_id, c.connected_next_id AS to_id
+        FROM closing_walk AS w
+        JOIN connected_by_nodes AS c
+            ON c.id = w.loop_edge_id
+        WHERE w.id = w.loop_edge_id
+        UNION
+        SELECT DISTINCT c.connected_previous_id, c.id
+        FROM opening_walk AS w
+        JOIN connected_by_nodes AS c
+            ON c.id = w.loop_edge_id
+        WHERE w.id = w.loop_edge_id
+    ),
+    -- Edges connected to each edge, without the links creating a cycle
+    connected AS MATERIALIZED (
+        SELECT
+            c.id, c.road_code, c.start_node, c.end_node, c.previous_edge_id, c.next_edge_id, c.geom,
+            Coalesce(nx.edge_count, 0) AS next_count,
+            Coalesce(pv.edge_count, 0) AS previous_count,
+            CASE WHEN nx.edge_count = 1 THEN nx.first_id END AS connected_next_id,
+            CASE WHEN pv.edge_count = 1 THEN pv.first_id END AS connected_previous_id
+        FROM connected_by_nodes AS c
+        LEFT JOIN (
+            SELECT a.id, count(*) AS edge_count, min(n.id) AS first_id
+            FROM road_edges AS a
+            JOIN road_edges AS n
+                ON n.road_code = a.road_code AND n.start_node = a.end_node AND n.id != a.id
+            LEFT JOIN loop_links AS l
+                ON l.from_id = a.id AND l.to_id = n.id
+            WHERE l.from_id IS NULL
+            GROUP BY a.id
+        ) AS nx ON nx.id = c.id
+        LEFT JOIN (
+            SELECT a.id, count(*) AS edge_count, min(p.id) AS first_id
+            FROM road_edges AS a
+            JOIN road_edges AS p
+                ON p.road_code = a.road_code AND p.end_node = a.start_node AND p.id != a.id
+            LEFT JOIN loop_links AS l
+                ON l.from_id = p.id AND l.to_id = a.id
+            WHERE l.from_id IS NULL
+            GROUP BY a.id
+        ) AS pv ON pv.id = c.id
     ),
     -- Pieces of road: from each edge without connected previous edge (the head of the piece),
     -- the edges following each other by the nodes, until a gap or a branch
@@ -2839,6 +2983,11 @@ The previous and next edges (fields previous_edge_id and next_edge_id) give the 
 used to calculate the references. The next edge of an edge is wrong when it does not start at the end node
 of the edge, whereas another edge of the road starts there, or when it is connected to another edge,
 or to the edge in the opposite direction. The previous edge is checked the same way. The roundabouts are ignored.
+
+A road can end on itself: the last edge of the road ends at a node of the road (loop), or at its start (closed ring).
+This last edge has no next edge, and the first edge of the loop follows the edge before the loop.
+A road starting on itself is checked the same way: its first edge has no previous edge.
+A closed ring starts at the edge starting at the first marker of the road, which has no previous edge.
 
 When the road is interrupted, for example by a roundabout, the last edge before the gap is linked to the first edge
 of the piece of road after it:
@@ -3476,6 +3625,31 @@ BEGIN
         JOIN road_graph.nodes AS n ON n.id = b.node_id
         JOIN edge_ends AS x ON x.road_code = b.road_code AND x.node_id = b.node_id
     ),
+    -- Nodes where the road ends on itself (loop), or starts on itself: three edges of the road,
+    -- two of them following each other (x then y), and the third one (r):
+    -- * arriving at the node without next edge, after y in the order of the road (end of the road),
+    -- * or leaving the node without previous edge, before x in the order of the road (start of the road).
+    -- The links are checked by the check G06
+    loop_nodes AS (
+        SELECT DISTINCT b.road_code, b.node_id
+        FROM branch_nodes AS b
+        JOIN node_edges AS x ON x.road_code = b.road_code AND x.node_id = b.node_id AND x.is_arriving
+        JOIN node_edges AS y ON y.road_code = b.road_code AND y.node_id = b.node_id AND y.is_leaving
+        JOIN road_graph.edges AS ex ON ex.id = x.id AND ex.next_edge_id = y.id
+        JOIN node_edges AS r ON r.road_code = b.road_code AND r.node_id = b.node_id AND r.id NOT IN (x.id, y.id)
+        JOIN road_graph.edges AS er ON er.id = r.id
+        WHERE cardinality(b.node_edge_ids) = 3
+        AND (
+            (
+                r.is_arriving AND er.next_edge_id IS NULL
+                AND road_graph.get_edge_links_cycle(r.id, NULL, y.id) IS NOT NULL
+            )
+            OR (
+                r.is_leaving AND er.previous_edge_id IS NULL
+                AND road_graph.get_edge_links_cycle(r.id, x.id, NULL) IS NOT NULL
+            )
+        )
+    ),
     -- Main line of the road at the node: the edge arriving at the node and the edge leaving it
     -- which are the most aligned. The other edges are the branches
     main_lines AS (
@@ -3526,6 +3700,12 @@ BEGIN
     FROM branch_nodes AS b
     JOIN road_graph.nodes AS n ON n.id = b.node_id
     LEFT JOIN main_lines AS m ON m.road_code = b.road_code AND m.node_id = b.node_id
+    -- A road ending or starting on itself has no branch
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM loop_nodes AS l
+        WHERE l.road_code = b.road_code AND l.node_id = b.node_id
+    )
     ORDER BY b.road_code, b.node_id
     ;
 END;
@@ -3538,6 +3718,8 @@ or the carriageways of a road using the code of the road.
 
 An issue is returned for each node with more than two edges of the same road. The roundabouts are ignored,
 and the edges starting and ending at the same node.
+A road can end on itself: its last edge, without next edge, ends at a node of the road (loop).
+This node, with three edges of the road, is not a branch. A road starting on itself is accepted the same way.
 The main line of the road at the node is given by the edge arriving at the node and the edge leaving it
 which are the most aligned: the other edges are the branches. The details give the number of edges at the node,
 and the ids of the edges of the main line and of the branches. The line of the issue shows the branches.
@@ -3806,19 +3988,31 @@ BEGIN
             count(e.id) FILTER (WHERE e.start_node = n.id AND e.end_node != n.id) AS leaving_count,
             (array_agg(e.geom) FILTER (WHERE e.end_node = n.id AND e.start_node != n.id))[1] AS arriving_geom,
             (array_agg(e.geom) FILTER (WHERE e.start_node = n.id AND e.end_node != n.id))[1] AS leaving_geom,
+            -- links of the arriving and leaving edges: a closed ring starts and ends at the node.
+            -- The edges of the roundabouts have no links
+            bool_or(e.next_edge_id IS NULL AND r.road_type != 'roundabout')
+                FILTER (WHERE e.end_node = n.id AND e.start_node != n.id)
+                AS arriving_without_next,
+            bool_or(e.previous_edge_id IS NULL AND r.road_type != 'roundabout')
+                FILTER (WHERE e.start_node = n.id AND e.end_node != n.id)
+                AS leaving_without_previous,
             count(DISTINCT Coalesce(e.no_intersection_cutting, False)) AS cutting_count,
             count(DISTINCT CASE WHEN e.start_node = n.id THEN e.end_node ELSE e.start_node END)
                 AS other_node_count
         FROM road_graph.nodes AS n
         LEFT JOIN road_graph.edges AS e
             ON n.id IN (e.start_node, e.end_node)
+        LEFT JOIN road_graph.roads AS r
+            ON r.road_code = e.road_code
         GROUP BY n.id, n.geom
     ),
     -- Nodes without edge, only when all the roads are checked,
     -- and nodes between two edges of the same road which can be merged:
     -- one edge arrives at the node and the other one leaves it,
     -- with the same value of no_intersection_cutting, they do not form a loop,
-    -- and they only touch each other at the node: for example a loop ramp crossing itself cannot be merged
+    -- and they only touch each other at the node: for example a loop ramp crossing itself cannot be merged.
+    -- The node where a closed ring starts and ends is needed: the arriving edge is the last edge of the road,
+    -- without next edge, and the leaving edge is its first edge, without previous edge
     issues AS (
         SELECT
             nd.*,
@@ -3833,6 +4027,7 @@ BEGIN
             AND nd.cutting_count = 1
             AND nd.other_node_count = 2
             AND ST_Touches(nd.arriving_geom, nd.leaving_geom)
+            AND NOT (nd.arriving_without_next AND nd.leaving_without_previous)
             AND (_road_codes IS NULL OR nd.node_road_codes && _road_codes)
         )
     )
@@ -3866,6 +4061,8 @@ An issue is returned for each node without edge (only when all the roads are che
 and for each node between two edges of the same road which can be merged: one edge arrives at the node
 and the other one leaves it, with the same value of no_intersection_cutting, they do not form a loop,
 and they only touch each other at the node.
+The node where a closed ring starts is not useless: the arriving edge has no next edge,
+and the leaving edge has no previous edge (except for the roundabouts, whose edges have no links).
 The details give the node type (no_edge or two_edges) and the road code of the edges.
 
 The issue can be fixed with the action delete_node, which deletes the node: the triggers merge the two edges.';
@@ -5945,6 +6142,70 @@ $$;
 COMMENT ON FUNCTION road_graph.get_downstream_multilinestring_from_reference(_road_code text, _marker_code integer, _abscissa real) IS 'Returns a JSON object with the given references and the MULTILINESTRING downstream road from given references to the road end.';
 
 
+-- get_edge_links_cycle(integer, integer, integer)
+CREATE FUNCTION road_graph.get_edge_links_cycle(_edge_id integer, _previous_edge_id integer, _next_edge_id integer) RETURNS integer[]
+    LANGUAGE sql STABLE
+    AS $$
+    WITH RECURSIVE
+    -- Follow the next edges from the given next edge, until the given edge is reached.
+    -- The given previous edge is followed by the given edge, whatever its stored next edge
+    downstream(id, ids) AS (
+        SELECT _next_edge_id, ARRAY[_next_edge_id]
+        WHERE _next_edge_id IS NOT NULL
+        UNION ALL
+        SELECT n.next_id, d.ids || n.next_id
+        FROM downstream AS d
+        JOIN road_graph.edges AS e
+            ON e.id = d.id
+        CROSS JOIN LATERAL (
+            SELECT CASE WHEN d.id = _previous_edge_id THEN _edge_id ELSE e.next_edge_id END AS next_id
+        ) AS n
+        -- Stop when the given edge is reached, or when an edge is visited twice
+        WHERE d.id != _edge_id
+        AND n.next_id IS NOT NULL
+        AND NOT n.next_id = ANY(d.ids)
+    ),
+    -- Follow the previous edges from the given previous edge, until the given edge is reached.
+    -- The given next edge is preceded by the given edge, whatever its stored previous edge
+    upstream(id, ids) AS (
+        SELECT _previous_edge_id, ARRAY[_previous_edge_id]
+        WHERE _previous_edge_id IS NOT NULL
+        UNION ALL
+        SELECT p.previous_id, u.ids || p.previous_id
+        FROM upstream AS u
+        JOIN road_graph.edges AS e
+            ON e.id = u.id
+        CROSS JOIN LATERAL (
+            SELECT CASE WHEN u.id = _next_edge_id THEN _edge_id ELSE e.previous_edge_id END AS previous_id
+        ) AS p
+        WHERE u.id != _edge_id
+        AND p.previous_id IS NOT NULL
+        AND NOT p.previous_id = ANY(u.ids)
+    )
+    -- The edges of the cycle, if the given edge is reached in one direction
+    SELECT c.ids
+    FROM (
+        SELECT d.ids, 1 AS priority FROM downstream AS d WHERE d.id = _edge_id
+        UNION ALL
+        SELECT u.ids, 2 AS priority FROM upstream AS u WHERE u.id = _edge_id
+    ) AS c
+    ORDER BY c.priority
+    LIMIT 1
+    ;
+$$;
+
+
+-- FUNCTION get_edge_links_cycle(_edge_id integer, _previous_edge_id integer, _next_edge_id integer)
+COMMENT ON FUNCTION road_graph.get_edge_links_cycle(_edge_id integer, _previous_edge_id integer, _next_edge_id integer) IS 'Find the cycle created by the given previous and next edges of an edge, if any.
+
+The next edges are followed from the given next edge, and the previous edges from the given previous edge,
+using the stored links of the other edges. The given edge itself is not read from the table:
+the function can be used in a BEFORE trigger, before the links of the edge are stored.
+
+It returns the ids of the edges of the cycle, ending with the given edge, or NULL if there is no cycle.
+';
+
+
 -- get_edge_references(integer, boolean)
 CREATE FUNCTION road_graph.get_edge_references(_edge_id integer, _use_cache boolean DEFAULT false) RETURNS json
     LANGUAGE plpgsql
@@ -5953,23 +6214,7 @@ DECLARE
     edge record;
     start_references jsonb;
     end_references jsonb;
-    -- timing variables
-   _timing1  timestamptz;
-   _start_ts timestamptz;
-   _end_ts   timestamptz;
-   _overhead numeric;     -- in ms
 BEGIN
-    -- Notice used for big imports
-    -- RAISE NOTICE 'get_edge_references - %', _edge_id;
-
-    -- timing
-    _timing1  := clock_timestamp();
-    _start_ts := clock_timestamp();
-    _end_ts   := clock_timestamp();
-    -- take minimum duration as conservative estimate
-    _overhead := 1000 * extract(epoch FROM LEAST(_start_ts - _timing1, _end_ts   - _start_ts));
-    _start_ts := clock_timestamp();
-
     -- Get edge
     SELECT INTO edge
         e.*, r.road_type
@@ -5982,46 +6227,34 @@ BEGIN
         RETURN NULL::json;
     END IF;
 
-   -- RAISE NOTICE '% = %' , 'get edge', 1000 * (extract(epoch FROM clock_timestamp() - _start_ts)) - _overhead;
-
     -- Check road code
     IF edge.road_code IS NULL THEN
         RETURN NULL::json;
     END IF;
 
-    -- start point
+    -- start point, located on the part of the road made by the edge:
+    -- the road can pass twice at the same place, for example at the node where it ends on itself
     SELECT INTO start_references
         road_graph.get_reference_from_point(
             ST_StartPoint(edge.geom),
             edge.road_code,
-            _use_cache
+            _use_cache,
+            edge.id,
+            False
         ) AS ref
     ;
-   -- RAISE NOTICE '% = %' , 'get start point', 1000 * (extract(epoch FROM clock_timestamp() - _start_ts)) - _overhead;
 
-    -- end point
-    -- we do not use ST_EndPoint for roundabout because this corresponds
-    -- also to the ST_STartPoint
-    IF edge.road_type = 'roundabout' THEN
-        -- Use ST_LineInterpolatePoint(a_linestring, a_fraction);
-        SELECT INTO end_references
-            road_graph.get_reference_from_point(
-                ST_LineInterpolatePoint(edge.geom, 0.99999),
-                edge.road_code,
-                _use_cache
-            ) AS ref
-        ;
-    ELSE
-        -- Use St_EndPoint(geom)
-        SELECT INTO end_references
-            road_graph.get_reference_from_point(
-                ST_EndPoint(edge.geom),
-                edge.road_code,
-                _use_cache
-            ) AS ref
-        ;
-    END IF;
-   -- RAISE NOTICE '% = %' , 'get end references', 1000 * (extract(epoch FROM clock_timestamp() - _start_ts)) - _overhead;
+    -- end point, located at the last passage on the part of the road made by the edge:
+    -- the end point of an edge of a roundabout, or of a closed ring, can also be its start point
+    SELECT INTO end_references
+        road_graph.get_reference_from_point(
+            ST_EndPoint(edge.geom),
+            edge.road_code,
+            _use_cache,
+            edge.id,
+            True
+        ) AS ref
+    ;
 
     -- Return calculated data
     RETURN json_build_object(
@@ -6040,6 +6273,8 @@ $$;
 
 -- FUNCTION get_edge_references(_edge_id integer, _use_cache boolean)
 COMMENT ON FUNCTION road_graph.get_edge_references(_edge_id integer, _use_cache boolean) IS 'Return the references of the given edge start and end point.
+The points are located on the part of the road made by the edge: the end of the last edge of a road ending
+on itself, or of a roundabout, gets the length of the road, and not the references of its first passage.
 Could be used to UPDATE the edges of a road.
 By default does not use road object cache store in a temporary table.
 This behaviour can be overriden by setting _use_cache TO True;
@@ -6267,6 +6502,78 @@ of the length of a line. For a multiline, the length is the sum of the lengths o
 without the gaps between them. The middle of a line is rarely on an intersection, unlike its start.
 
 It returns NULL for an empty geometry.';
+
+
+-- get_line_extremity_reference(geometry, text, text, boolean)
+CREATE FUNCTION road_graph.get_line_extremity_reference(_line geometry, _road_code text, _extremity text DEFAULT 'start'::text, _use_cache boolean DEFAULT false) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+    line_part geometry;
+    extremity_point geometry;
+    inner_point geometry;
+    inner_distance double precision;
+    extremity_edge_id integer;
+BEGIN
+    IF _line IS NULL OR ST_IsEmpty(_line) THEN
+        RETURN NULL;
+    END IF;
+
+    -- First part of the line for its start, last part for its end
+    line_part = CASE
+        WHEN _extremity = 'end' THEN ST_GeometryN(_line, ST_NumGeometries(_line))
+        ELSE ST_GeometryN(_line, 1)
+    END;
+    extremity_point = CASE
+        WHEN _extremity = 'end' THEN ST_EndPoint(line_part)
+        ELSE ST_StartPoint(line_part)
+    END;
+
+    -- Without road, the road is found from the point
+    IF _road_code IS NULL OR ST_Length(line_part) = 0 THEN
+        RETURN road_graph.get_reference_from_point(extremity_point, _road_code, _use_cache);
+    END IF;
+
+    -- Point of the line close to the extremity (5 m away, or a quarter of the line length):
+    -- the closest edge of the road from this point is the edge on which the extremity is located,
+    -- when the road passes several times at the extremity, for example at the node where it ends on itself
+    inner_distance = least(5, ST_Length(line_part) / 4);
+    inner_point = ST_LineInterpolatePoint(
+        line_part,
+        CASE
+            WHEN _extremity = 'end' THEN 1 - inner_distance / ST_Length(line_part)
+            ELSE inner_distance / ST_Length(line_part)
+        END
+    );
+    SELECT e.id
+    INTO extremity_edge_id
+    FROM road_graph.edges AS e
+    WHERE e.road_code = _road_code
+    AND ST_DWithin(e.geom, inner_point, 50)
+    ORDER BY ST_Distance(e.geom, inner_point), e.id
+    LIMIT 1
+    ;
+
+    -- The end of the line is located at the last passage on the edge (edge ending on its start node)
+    RETURN road_graph.get_reference_from_point(
+        extremity_point, _road_code, _use_cache,
+        extremity_edge_id, _extremity = 'end'
+    );
+END;
+$$;
+
+
+-- FUNCTION get_line_extremity_reference(_line geometry, _road_code text, _extremity text, _use_cache boolean)
+COMMENT ON FUNCTION road_graph.get_line_extremity_reference(_line geometry, _road_code text, _extremity text, _use_cache boolean) IS 'Calculate the references of the start or the end of a line (_extremity: start or end).
+
+The start of a multilinestring is the start of its first part, and its end is the end of its last part.
+With a road code, the extremity is located on the edge of the road closest to the line near the extremity:
+when the road passes several times at the extremity, for example at the node where a road ends on itself,
+the references follow the line, and not the first passage of the road.
+
+It returns the references as get_reference_from_point.
+';
 
 
 -- get_managed_object_geometry_from_references(text, integer, real, integer, real, real, text)
@@ -6624,12 +6931,13 @@ BEGIN
             FROM road_graph.edges AS e
             JOIN ordered_edges AS o
                 ON e.id = o.next_edge_id
-                -- We try to get the next edge which can be far
-                -- limit search radius to 200m
-                -- NOT EFFICIENT FOR BIG ROADS
-                -- OR ST_DWithin(ST_StartPoint(e.geom), ST_EndPoint(o.geom), 200)
-                -- for roundabout, when previous and next edge ids are not set
-                OR ST_DWithin(ST_StartPoint(e.geom), ST_EndPoint(o.geom), 0.20)
+                -- for roundabout, when previous and next edge ids are not set:
+                -- only between edges without next and previous edge, so that the last edge of a road
+                -- ending on itself (loop) is not followed by the first edge of the loop
+                OR (
+                    o.next_edge_id IS NULL AND e.previous_edge_id IS NULL
+                    AND ST_DWithin(ST_StartPoint(e.geom), ST_EndPoint(o.geom), 0.20)
+                )
             WHERE e.road_code = _road_code
         	-- avoir infinite loop
             AND NOT (ARRAY[e.id] && o.ids)
@@ -6665,11 +6973,12 @@ BEGIN
             FROM road_graph.edges AS e
             JOIN ordered_edges AS o
                 ON e.id = o.previous_edge_id
-                -- We try to get the next edge which can be far
-                -- limit search radius to 200m
-                -- OR ST_DWithin(ST_EndPoint(e.geom), ST_StartPoint(o.geom), 200)
-                -- for roundabout, when previous and next edge ids are not set
-                OR ST_DWithin(ST_EndPoint(e.geom), ST_StartPoint(o.geom), 0.20)
+                -- for roundabout, when previous and next edge ids are not set:
+                -- only between edges without previous and next edge
+                OR (
+                    o.previous_edge_id IS NULL AND e.next_edge_id IS NULL
+                    AND ST_DWithin(ST_EndPoint(e.geom), ST_StartPoint(o.geom), 0.20)
+                )
             WHERE e.road_code = _road_code
         	-- avoir infinite loop
             AND NOT (ARRAY[e.id] && o.ids)
@@ -6688,8 +6997,8 @@ $$;
 COMMENT ON FUNCTION road_graph.get_ordered_edges(_road_code text, _initial_id integer, _direction text) IS 'Get the list of edge id with order for a given road, edge and the direction (downtream or upstream). It always includes the given edge';
 
 
--- get_reference_from_point(geometry, text, boolean)
-CREATE FUNCTION road_graph.get_reference_from_point(_point geometry, _road_code text DEFAULT NULL::text, _use_cache boolean DEFAULT false) RETURNS jsonb
+-- get_reference_from_point(geometry, text, boolean, integer, boolean)
+CREATE FUNCTION road_graph.get_reference_from_point(_point geometry, _road_code text DEFAULT NULL::text, _use_cache boolean DEFAULT false, _edge_id integer DEFAULT NULL::integer, _last_passage boolean DEFAULT false) RETURNS jsonb
     LANGUAGE plpgsql
     SET search_path TO 'public'
     AS $$
@@ -6756,7 +7065,8 @@ BEGIN
         AND ST_DWithin(e.geom, _point, 50)
         -- we must also order by edge_order, start_cumulative
         -- in case the point catches multiple edges (start and end points)
-        ORDER BY distance, o.edge_order, e.start_cumulative
+        -- The given edge is used first
+        ORDER BY (e.id = _edge_id) IS TRUE DESC, distance, o.edge_order, e.start_cumulative
         -- Get only the closest edge, with the least edge_order -- start cumulative
         LIMIT 1
         ;
@@ -6796,7 +7106,10 @@ BEGIN
         FROM road_graph.get_road_previous_marker_from_point(
             found_road_code,
             _point,
-            _use_cache
+            _use_cache,
+            -- the point is located on the given edge only if this edge has been found
+            CASE WHEN closest_edge.id = _edge_id THEN _edge_id END,
+            _last_passage
         )
     ),
     marker_data AS (
@@ -6887,9 +7200,144 @@ END;
 $$;
 
 
--- FUNCTION get_reference_from_point(_point geometry, _road_code text, _use_cache boolean)
-COMMENT ON FUNCTION road_graph.get_reference_from_point(_point geometry, _road_code text, _use_cache boolean) IS 'Calculate the references for the given point. The second parameter _road_code allows to narrow the search to the specified road.
-Since this method is heavily used and the calculation is costly, we can pass a third parameter _use_cache which allows to use a pre-generated cache (to be build before using this function).';
+-- FUNCTION get_reference_from_point(_point geometry, _road_code text, _use_cache boolean, _edge_id integer, _last_passage boolean)
+COMMENT ON FUNCTION road_graph.get_reference_from_point(_point geometry, _road_code text, _use_cache boolean, _edge_id integer, _last_passage boolean) IS 'Calculate the references for the given point. The second parameter _road_code allows to narrow the search to the specified road.
+Since this method is heavily used and the calculation is costly, we can pass a third parameter _use_cache which allows to use a pre-generated cache (to be build before using this function).
+
+When the road passes several times at the closest distance from the point, for example at the node
+where a road ends on itself, the first passage is used.
+With a road code, the parameter _edge_id gives the edge of the road on which the point must be located,
+and _last_passage allows to use the last passage on this edge, for example for the end of an edge ending on its start node.
+';
+
+
+-- get_road_linear_objects(text)
+CREATE FUNCTION road_graph.get_road_linear_objects(_road_code text) RETURNS TABLE(road_code text, simple_linestring geometry, closing_multilinestring geometry, edges_multilinestring geometry, marker_locations jsonb, edge_orders jsonb, edge_locations jsonb)
+    LANGUAGE sql STABLE
+    SET search_path TO 'public'
+    AS $$
+    WITH
+    ordered_edges AS (
+        -- get road ordered edges (use previous and next edge ids)
+        SELECT o.id, o.road_code, o.edge_order, o.geom
+        FROM road_graph.get_ordered_edges(_road_code, -1, 'downstream') AS o
+    ),
+    touching_edges AS (
+        -- For each edge, add a line at the end of it
+        -- from the previous edge (lag) end point
+        -- to the edge start_point
+        SELECT
+            o.id, o.road_code, o.edge_order,
+            -- closing lines between last end point and edge start point
+            ST_MakeLine(
+                    Coalesce(
+                        ST_EndPoint(LAG(o.geom) OVER(ORDER BY edge_order)),
+                        ST_StartPoint(o.geom)
+                    ),
+                    ST_StartPoint(o.geom)
+            ) AS closing_line,
+            -- Merge closing lines and edge geometry
+            ST_LineMerge(ST_Union(
+                ST_MakeLine(
+                    Coalesce(
+                        ST_EndPoint(LAG(o.geom) OVER(ORDER BY edge_order)),
+                        ST_StartPoint(o.geom)
+                    ),
+                    ST_StartPoint(o.geom)
+                ),
+                o.geom
+            )) AS geom,
+            o.geom AS edge_geom
+        FROM ordered_edges AS o
+        ORDER BY o.edge_order
+    ),
+    edge_distances AS (
+        -- Distance of the end of each edge from the start of the simple linestring
+        SELECT
+            t.id, t.edge_order,
+            sum(ST_Length(t.geom)) OVER(ORDER BY t.edge_order) AS end_distance,
+            ST_Length(t.edge_geom) AS edge_length
+        FROM touching_edges AS t
+    ),
+    road_line AS (
+        -- Create a single linestring by merging all edge augmented linestrings
+        SELECT
+            max(t.road_code) AS road_code,
+            ST_MakeLine(t.geom ORDER BY t.edge_order) AS geom,
+            ST_CollectionExtract(
+                ST_MakeValid(
+                    ST_Multi(ST_Collect(t.closing_line ORDER BY t.edge_order))
+                ),
+                2
+            ) AS closing_multilinestring,
+            ST_CollectionExtract(
+                ST_MakeValid(
+                    ST_Multi(ST_Collect(t.edge_geom ORDER BY t.edge_order))
+                ),
+                2
+            )  AS edges_multilinestring
+        FROM touching_edges AS t
+    )
+    SELECT
+        _road_code AS road_code,
+        l.geom AS simple_linestring,
+        l.closing_multilinestring,
+        l.edges_multilinestring,
+        jsonb_object_agg(
+            m.id,
+            ST_LineLocatePoint(l.geom, m.geom)
+        ) AS marker_locations,
+        -- Order of the edges, used to choose between two edges at the same distance from a point
+        (
+            SELECT jsonb_object_agg(eo.id, eo.edge_order)
+            FROM (
+                SELECT o.id, min(o.edge_order) AS edge_order
+                FROM ordered_edges AS o
+                GROUP BY o.id
+            ) AS eo
+        ) AS edge_orders,
+        -- Start and end locations of each edge along the simple linestring, as fractions of its length,
+        -- used to locate the points of an edge on its own part of the road, when the road passes twice
+        -- at the same place (road ending on itself)
+        (
+            SELECT jsonb_object_agg(
+                ed.id,
+                jsonb_build_array(
+                    least(1, (ed.end_distance - ed.edge_length) / Nullif(ST_Length(l.geom), 0)),
+                    least(1, ed.end_distance / Nullif(ST_Length(l.geom), 0))
+                )
+            )
+            FROM (
+                SELECT DISTINCT ON (d.id) d.*
+                FROM edge_distances AS d
+                ORDER BY d.id, d.edge_order
+            ) AS ed
+        ) AS edge_locations
+    FROM
+        road_line as l,
+        road_graph.markers AS m
+    WHERE TRUE
+    AND m.road_code = _road_code
+    AND l.road_code = _road_code
+    GROUP BY l.geom, l.closing_multilinestring, l.edges_multilinestring
+    ;
+$$;
+
+
+-- FUNCTION get_road_linear_objects(_road_code text)
+COMMENT ON FUNCTION road_graph.get_road_linear_objects(_road_code text) IS 'Calculate the geometries of the given road used by the linear referencing tools, and the locations of its markers and edges:
+
+* the simple linestring (no gaps) made by merging all edges linestrings after connecting edges,
+* the multilinestring made by collecting all connectors between end and start points, which will help to remove them from linestrings to create the definitive geometry (with gaps),
+* the multilinestring of the edges,
+* the location of each marker along the simple linestring,
+* the order of the edges,
+* the start and end locations of each edge along the simple linestring.
+
+The locations are fractions of the length of the simple linestring.
+
+It returns one row, or no row if the road has no edge or no marker.
+';
 
 
 -- get_road_point_from_reference(text, integer, real, real, text)
@@ -6979,31 +7427,19 @@ $$;
 COMMENT ON FUNCTION road_graph.get_road_point_from_reference(_road_code text, _marker_code integer, _abscissa real, _offset real, _side text) IS 'Returns a JSON object with the given references and the geometry of the corresponding point';
 
 
--- get_road_previous_marker_from_point(text, geometry, boolean)
-CREATE FUNCTION road_graph.get_road_previous_marker_from_point(_road_code text, _point geometry, _use_cache boolean DEFAULT false) RETURNS TABLE(id integer, road_code text, code integer, abscissa real, geom geometry, road_linestring_from_marker_to_point geometry, road_linestring_from_start_to_point geometry, closing_multilinestring geometry, is_next_edge_start_marker boolean, cumulative real)
+-- get_road_previous_marker_from_point(text, geometry, boolean, integer, boolean)
+CREATE FUNCTION road_graph.get_road_previous_marker_from_point(_road_code text, _point geometry, _use_cache boolean DEFAULT false, _edge_id integer DEFAULT NULL::integer, _last_passage boolean DEFAULT false) RETURNS TABLE(id integer, road_code text, code integer, abscissa real, geom geometry, road_linestring_from_marker_to_point geometry, road_linestring_from_start_to_point geometry, closing_multilinestring geometry, is_next_edge_start_marker boolean, cumulative real)
     LANGUAGE plpgsql
     AS $$
 DECLARE
     _road_info record;
-    _run_build_cache boolean;
+    _min_location double precision;
+    _max_location double precision;
+    _point_location double precision;
     _previous_marker record;
     _point_is_between_edges boolean;
     _closest_edge_at_5m record;
-    _next_edge_record record;
-    -- timing variables
-   _timing1  timestamptz;
-   _start_ts timestamptz;
-   _end_ts   timestamptz;
-   _overhead numeric;     -- in ms
 BEGIN
-
-    -- timing
-    _timing1  := clock_timestamp();
-    _start_ts := clock_timestamp();
-    _end_ts   := clock_timestamp();
-    -- take minimum duration as conservative estimate
-    _overhead := 1000 * extract(epoch FROM LEAST(_start_ts - _timing1, _end_ts   - _start_ts));
-    _start_ts := clock_timestamp();
 
     -- If there is less than 2 edges, we do not use cache
     -- since it will not be useful and will raise an exception ( by function get_ordered_edges)
@@ -7026,180 +7462,82 @@ BEGIN
         END IF;
     END IF;
 
-    -- Retrieve cached objects such as road simple linestring and closing multilinestring
-    -- and also the road markers locations agains the simple road linestring
-    -- from the temporary table generated beforehand (see update_edge_references)
+    -- Retrieve the road objects such as road simple linestring and closing multilinestring
+    -- and also the road markers and edges locations against the simple road linestring
+    -- from the temporary table generated beforehand (see update_edge_references),
+    -- or calculate them
     IF _use_cache THEN
-
-        -- Get given _point location against the road simple linestring
-        -- And retrieve data from the temporary table road_cache
         SELECT INTO _road_info
             r.simple_linestring,
             r.closing_multilinestring,
             r.edges_multilinestring,
             r.marker_locations,
-            ST_LineLocatePoint(r.simple_linestring, _point) AS point_location
+            r.edge_locations
         FROM road_cache AS r
         WHERE r.road_code = _road_code
         ;
-
-    -- RAISE NOTICE '% = %' , 'get road info from cache', 1000 * (extract(epoch FROM clock_timestamp() - _start_ts)) - _overhead;
-
-        -- Get the previous marker
-        -- which is the one with the location just before the _point location
-        -- We also compute the linestring from the marker to the end of the road
-        -- since we can use it to simplify the calcution of the reference from the point
-        SELECT
-        INTO _previous_marker
-            m.id, m.road_code, m.code, m.abscissa, m.geom,
-            -- Linestring (with no gaps) between the marker and the point
-            ST_LineSubstring(
-                _road_info.simple_linestring,
-                (_road_info.marker_locations->>(m.id::text))::float8,
-                _road_info.point_location
-            ) AS road_linestring_from_marker_to_point,
-            -- Linestring (with no gaps) between the start of the road and the point
-            ST_LineSubstring(
-                _road_info.simple_linestring,
-                0,
-                _road_info.point_location
-            ) AS road_linestring_from_start_to_point,
-            -- MultiLinestring of the linestrings generated to close the gaps between edges
-            -- used in other functions to remove them from the road linestring parts
-            _road_info.closing_multilinestring,
-            -- MultiLinestring of the edges (with gaps between edges)
-            _road_info.edges_multilinestring,
-            -- road simple linestring : the single linestring (with no gaps) made by merging all edges linestrings and closing linestrings
-            _road_info.simple_linestring AS road_simple_linestring,
-            False AS is_next_edge_start_marker,
-            NULL::real as cumulative
-        FROM
-            road_graph.markers AS m
-        WHERE True
-        -- Only the markers of the road
-        AND m.road_code = _road_code
-        AND (_road_info.marker_locations->>(m.id::text))::float8 <= _road_info.point_location
-        ORDER BY (_road_info.marker_locations->>(m.id::text))::float8 DESC
-        LIMIT 1
-        ;
-    -- RAISE NOTICE '% = %' , 'get previous marker from cache', 1000 * (extract(epoch FROM clock_timestamp() - _start_ts)) - _overhead;
     ELSE
-        -- Use plain query to avoid creating temporary tables
-        WITH
-        -- get road ordered edges (use previous and next edge ids)
-        ordered_edges AS (
-            SELECT DISTINCT o.id, o.road_code, o.edge_order, o.geom
-            FROM road_graph.get_ordered_edges(_road_code, -1, 'downstream') AS o
-        ),
-        touching_edges AS (
-            -- For each edge, add a line at the end of it
-            -- from the previous edge (lag) end point
-            -- to the edge start_point
-            SELECT
-                o.id, o.road_code, o.edge_order,
-                -- closing lines between last end point and edge start point
-                ST_MakeLine(
-                        Coalesce(
-                            ST_EndPoint(LAG(o.geom) OVER(ORDER BY edge_order)),
-                            ST_StartPoint(o.geom)
-                        ),
-                        ST_StartPoint(o.geom)
-                ) AS closing_line,
-                -- Merge closing lines and edge geometry
-                ST_LineMerge(ST_Union(
-                    ST_MakeLine(
-                        Coalesce(
-                            ST_EndPoint(LAG(o.geom) OVER(ORDER BY edge_order)),
-                            ST_StartPoint(o.geom)
-                        ),
-                        ST_StartPoint(o.geom)
-                    ),
-                    o.geom
-                )) AS geom,
-                o.geom AS edge_geom
-            FROM ordered_edges AS o
-            ORDER BY o.edge_order
-        ),
-        road_line AS (
-            SELECT
-                a.*,
-                -- Calculate the location of the given point against this generated linestring
-                ST_LineLocatePoint(a.geom, _point) AS point_location
-            FROM (
-                -- Create a single linestring by merging all edge augmented linestrings
-                SELECT
-                    max(t.road_code) AS road_code,
-                    ST_MakeLine(t.geom ORDER BY t.edge_order) AS geom,
-                    ST_CollectionExtract(
-                        ST_MakeValid(
-                            ST_Multi(ST_Collect(t.closing_line ORDER BY t.edge_order))
-                        ),
-                        2
-                    ) AS closing_multilinestring,
-                    ST_CollectionExtract(
-                        ST_MakeValid(
-                            ST_Multi(ST_Collect(t.edge_geom ORDER BY t.edge_order))
-                        ),
-                        2
-                    )  AS edges_multilinestring
-                FROM touching_edges AS t
-            ) AS a
-        ),
-        marker_position AS (
-            -- For each marker of the road, get its fractionnal location
-            -- against the single merged linestring
-            -- and all other needed columns values
-            SELECT
-                m.id, m.road_code, m.code, m.abscissa, m.geom,
-                ST_LineLocatePoint(l.geom, m.geom) AS marker_location,
-                l.geom AS road_simple_linestring
-            FROM
-                road_line as l,
-                road_graph.markers AS m
-            WHERE True
-            AND m.road_code = _road_code
-            -- No need to add filter 'AND m.road_code = l.road_code' since there is only one linestring
-            -- No need to order data either
-            -- ORDER BY m.code, m.abscissa
-        )
-        -- Get the previous marker
-        -- which is the one with the location just before the _point location
-        -- We also compute the linestring from the marker to the end of the road
-        -- since we can use it to simplify the calcution of the reference from the point
-        SELECT
-        INTO _previous_marker
-            m.id, m.road_code, m.code, m.abscissa, m.geom,
-            -- Linestring (with no gaps) between the marker and the point
-            ST_LineSubstring(
-                l.geom,
-                m.marker_location,
-                point_location
-            ) AS road_linestring_from_marker_to_point,
-            -- Linestring (with no gaps) between the start of the road and the point
-            ST_LineSubstring(
-                l.geom,
-                0,
-                point_location
-            ) AS road_linestring_from_start_to_point,
-            -- MultiLinestring of the linestrings generated to close the gaps between edges
-            -- used in other functions to remove them from the road linestring parts
-            l.closing_multilinestring,
-            -- MultiLinestring of the edges (with gaps between edges)
-            l.edges_multilinestring,
-            -- road simple linestring : the single linestring (with no gaps) made by merging all edges linestrings and closing linestrings
-            l.geom AS road_simple_linestring,
-            False AS is_next_edge_start_marker,
-            NULL::real as cumulative
-        FROM
-            marker_position AS m,
-            road_line AS l
-        WHERE True
-        AND m.marker_location <= l.point_location
-        ORDER BY m.marker_location DESC
-        LIMIT 1
+        SELECT INTO _road_info
+            r.simple_linestring,
+            r.closing_multilinestring,
+            r.edges_multilinestring,
+            r.marker_locations,
+            r.edge_locations
+        FROM road_graph.get_road_linear_objects(_road_code) AS r
         ;
-    -- RAISE NOTICE '% = %' , 'get road info without cache', 1000 * (extract(epoch FROM clock_timestamp() - _start_ts)) - _overhead;
     END IF;
+
+    -- Get given _point location against the road simple linestring
+    -- If an edge is given, the point is located on the part of the simple linestring made by this edge:
+    -- a road can pass twice at the same place, for example at the node where it ends on itself
+    _min_location = 0;
+    _max_location = 1;
+    IF _edge_id IS NOT NULL AND _road_info.edge_locations ? (_edge_id::text) THEN
+        _min_location = (_road_info.edge_locations->(_edge_id::text)->>0)::float8;
+        _max_location = (_road_info.edge_locations->(_edge_id::text)->>1)::float8;
+    END IF;
+    _point_location = road_graph.locate_point_on_road_line(
+        _road_info.simple_linestring, _point,
+        _min_location, _max_location, _last_passage
+    );
+
+    -- Get the previous marker
+    -- which is the one with the location just before the _point location
+    -- We also compute the linestring from the marker to the end of the road
+    -- since we can use it to simplify the calcution of the reference from the point
+    SELECT
+    INTO _previous_marker
+        m.id, m.road_code, m.code, m.abscissa, m.geom,
+        -- Linestring (with no gaps) between the marker and the point
+        ST_LineSubstring(
+            _road_info.simple_linestring,
+            (_road_info.marker_locations->>(m.id::text))::float8,
+            _point_location
+        ) AS road_linestring_from_marker_to_point,
+        -- Linestring (with no gaps) between the start of the road and the point
+        ST_LineSubstring(
+            _road_info.simple_linestring,
+            0,
+            _point_location
+        ) AS road_linestring_from_start_to_point,
+        -- MultiLinestring of the linestrings generated to close the gaps between edges
+        -- used in other functions to remove them from the road linestring parts
+        _road_info.closing_multilinestring,
+        -- MultiLinestring of the edges (with gaps between edges)
+        _road_info.edges_multilinestring,
+        -- road simple linestring : the single linestring (with no gaps) made by merging all edges linestrings and closing linestrings
+        _road_info.simple_linestring AS road_simple_linestring,
+        False AS is_next_edge_start_marker,
+        NULL::real as cumulative
+    FROM
+        road_graph.markers AS m
+    WHERE True
+    -- Only the markers of the road
+    AND m.road_code = _road_code
+    AND (_road_info.marker_locations->>(m.id::text))::float8 <= _point_location
+    ORDER BY (_road_info.marker_locations->>(m.id::text))::float8 DESC
+    LIMIT 1
+    ;
 
     -- Check if the _point is between 2 real edges or close to the edges
     _point_is_between_edges =
@@ -7215,8 +7553,6 @@ BEGIN
         ELSE False
     END
     ;
-    -- RAISE NOTICE '% = %' , 'check point between edges', 1000 * (extract(epoch FROM clock_timestamp() - _start_ts)) - _overhead;
-    -- RAISE NOTICE '_point_is_between_edges: %', _point_is_between_edges;
 
     -- If the point is between two edges (floating in the air),
     -- we get the closest edge start, and replace the return references if needed
@@ -7241,7 +7577,7 @@ BEGIN
             AND Coalesce(_closest_edge_at_5m.start_marker * 10000 + _closest_edge_at_5m.start_abscissa, 0.0)
                 > Coalesce(_previous_marker.code * 10000 + _previous_marker.abscissa, 0.0)
         THEN
-            -- RAISE NOTICE 'We should use the next edge start_marker instead of the previous marker code';
+            -- We should use the next edge start_marker instead of the previous marker code
             _previous_marker.id := _closest_edge_at_5m.id;
             _previous_marker.code := Coalesce(_closest_edge_at_5m.start_marker, 0);
             _previous_marker.abscissa := Coalesce(_closest_edge_at_5m.start_abscissa, 0.0);
@@ -7274,10 +7610,15 @@ END;
 $$;
 
 
--- FUNCTION get_road_previous_marker_from_point(_road_code text, _point geometry, _use_cache boolean)
-COMMENT ON FUNCTION road_graph.get_road_previous_marker_from_point(_road_code text, _point geometry, _use_cache boolean) IS 'Get the closest upstream marker for the given road from a given point.
+-- FUNCTION get_road_previous_marker_from_point(_road_code text, _point geometry, _use_cache boolean, _edge_id integer, _last_passage boolean)
+COMMENT ON FUNCTION road_graph.get_road_previous_marker_from_point(_road_code text, _point geometry, _use_cache boolean, _edge_id integer, _last_passage boolean) IS 'Get the closest upstream marker for the given road from a given point.
 This function can use roads cached objects generated beforehand via function build_road_cached_objects.
 Or use a full SQL query with no use of temporary tables, depending of the paramter _use_cache
+
+The point is located along the road. When the road passes several times at the closest distance from the point,
+for example at the node where a road ends on itself, the first passage is used.
+If _edge_id is given, the point is located on the part of the road made by this edge,
+and the last passage on this part is used if _last_passage is True (end of an edge ending on its start node).
 
 Illustration
 |m0----m1----|  |-m2-m2b----m3----|    p3   m4  |--------m5---|
@@ -7436,6 +7777,38 @@ Example of output (the geom column is not shown):
           3 | D16           |            0 |         716.82 |           716.82 |          0 |         1.62 |           1.62 | upstream   | 715.19
 ';
 
+
+-- get_road_start_edge(text, integer[])
+CREATE FUNCTION road_graph.get_road_start_edge(_road_code text, _edge_ids integer[]) RETURNS integer
+    LANGUAGE sql STABLE
+    SET search_path TO 'public'
+    AS $$
+    -- The edge starting at the first marker of the road, among the given edges
+    SELECT e.id
+    FROM road_graph.edges AS e
+    JOIN LATERAL (
+        SELECT m.geom
+        FROM road_graph.markers AS m
+        WHERE m.road_code = _road_code
+        ORDER BY m.code, m.abscissa
+        LIMIT 1
+    ) AS m ON True
+    WHERE e.road_code = _road_code
+    AND e.id = ANY(_edge_ids)
+    AND ST_DWithin(ST_StartPoint(e.geom), m.geom, 0.50)
+    ORDER BY ST_Distance(ST_StartPoint(e.geom), m.geom), e.id
+    LIMIT 1
+    ;
+$$;
+
+
+-- FUNCTION get_road_start_edge(_road_code text, _edge_ids integer[])
+COMMENT ON FUNCTION road_graph.get_road_start_edge(_road_code text, _edge_ids integer[]) IS 'Find, among the given edges of the road, the edge starting at the first marker of the road (less than 50 cm away).
+
+It is used to choose where a closed ring starts: this edge has no previous edge.
+
+It returns the id of the edge, or NULL if none of the given edges starts at the first marker.
+';
 
 
 -- get_road_substring_from_references(text, integer, real, integer, real, real, text, boolean, boolean)
@@ -8663,6 +9036,77 @@ $_$;
 COMMENT ON FUNCTION road_graph.import_data_from_template_tables(_source_schema text, _source_edges_table text, _source_markers_table text) IS 'Import data from the given schema and edges & markers source tables';
 
 
+-- locate_point_on_road_line(geometry, geometry, double precision, double precision, boolean)
+CREATE FUNCTION road_graph.locate_point_on_road_line(_line geometry, _point geometry, _min_location double precision DEFAULT 0, _max_location double precision DEFAULT 1, _last_passage boolean DEFAULT false) RETURNS double precision
+    LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+    first_location double precision;
+    last_location double precision;
+    tolerance double precision;
+    part geometry;
+BEGIN
+    IF _line IS NULL OR _point IS NULL THEN
+        RETURN NULL;
+    END IF;
+
+    -- First and last passage of the whole line at the closest distance from the point
+    first_location = ST_LineLocatePoint(_line, _point);
+    last_location = 1 - ST_LineLocatePoint(ST_Reverse(_line), _point);
+
+    -- Tolerance of 1 cm, as a fraction of the length of the line
+    tolerance = 0.01 / Nullif(ST_Length(_line), 0);
+    IF tolerance IS NULL THEN
+        RETURN first_location;
+    END IF;
+
+    -- The line passes once at the closest distance from the point: its location is used.
+    -- The given part of the line is only used to choose between several passages
+    IF last_location - first_location <= tolerance THEN
+        RETURN first_location;
+    END IF;
+
+    -- The line passes several times at the closest distance from the point:
+    -- the first or last passage is used if it is in the given part of the line
+    IF _last_passage AND last_location BETWEEN _min_location - tolerance AND _max_location + tolerance THEN
+        RETURN last_location;
+    END IF;
+    IF first_location BETWEEN _min_location - tolerance AND _max_location + tolerance THEN
+        RETURN first_location;
+    END IF;
+    IF last_location BETWEEN _min_location - tolerance AND _max_location + tolerance THEN
+        RETURN last_location;
+    END IF;
+
+    -- Otherwise, the point is located on the given part of the line only
+    IF _max_location <= _min_location THEN
+        RETURN _min_location;
+    END IF;
+    part = ST_LineSubstring(_line, greatest(_min_location, 0), least(_max_location, 1));
+    RETURN _min_location + (_max_location - _min_location) * (
+        CASE
+            -- the last closest point of the part: locate the point on the reversed part
+            WHEN _last_passage THEN 1 - ST_LineLocatePoint(ST_Reverse(part), _point)
+            ELSE ST_LineLocatePoint(part, _point)
+        END
+    );
+END;
+$$;
+
+
+-- FUNCTION locate_point_on_road_line(_line geometry, _point geometry, _min_location double precision, _max_location double precision, _last_passage boolean)
+COMMENT ON FUNCTION road_graph.locate_point_on_road_line(_line geometry, _point geometry, _min_location double precision, _max_location double precision, _last_passage boolean) IS 'Locate a point along a part of a linestring, between the two given locations (fractions of its length).
+
+When the line passes several times at the closest distance from the point, for example at the node
+where a road ends on itself, the first passage in the given part is used, or the last one if _last_passage is True.
+When the line passes only once (with a tolerance of 1 cm), the location of the point along the whole line is used,
+even if it is not in the given part.
+
+It returns the location of the point, as a fraction of the length of the whole linestring.
+';
+
+
 -- merge_edges(integer, integer)
 CREATE FUNCTION road_graph.merge_edges(id_edge_a integer, id_edge_b integer) RETURNS boolean
     LANGUAGE plpgsql
@@ -9071,13 +9515,15 @@ BEGIN
     -- and the table may have no trigger calculating them
     update_references_sql = '';
     IF table_cols @> ARRAY['start_marker_code', 'start_abscissa', 'end_marker_code', 'end_abscissa']::text[] THEN
-        start_references = road_graph.get_reference_from_point(
-            ST_StartPoint(ST_GeometryN(target_geometry, 1)),
-            Nullif(trim(feature_a.road_code), '')
+        start_references = road_graph.get_line_extremity_reference(
+            target_geometry,
+            Nullif(trim(feature_a.road_code), ''),
+            'start'
         );
-        end_references = road_graph.get_reference_from_point(
-            ST_EndPoint(ST_GeometryN(target_geometry, ST_NumGeometries(target_geometry))),
-            Nullif(trim(feature_a.road_code), '')
+        end_references = road_graph.get_line_extremity_reference(
+            target_geometry,
+            Nullif(trim(feature_a.road_code), ''),
+            'end'
         );
         -- Invert start and end if needed
         IF (
@@ -9910,19 +10356,21 @@ BEGIN
     END IF;
 
     -- Get the references of the closet point, start, end points
-    start_references = road_graph.get_reference_from_point(
-        feature_start_point,
+    start_references = road_graph.get_line_extremity_reference(
+        feature.geom,
         Nullif(
             trim(to_jsonb(feature)->>'road_code'),
             ''
-        )
+        ),
+        'start'
     );
-    end_references = road_graph.get_reference_from_point(
-        feature_end_point,
+    end_references = road_graph.get_line_extremity_reference(
+        feature.geom,
         Nullif(
             trim(to_jsonb(feature)->>'road_code'),
             ''
-        )
+        ),
+        'end'
     );
     closest_point_references = road_graph.get_reference_from_point(
         closest_point,
@@ -11393,32 +11841,20 @@ BEGIN
                 refs AS (
                     SELECT
                         o.id, o.road_code,
-                        road_graph.get_reference_from_point(
-                            -- ST_StartPoint could return NULL for a MULTILINESTRING
-                            CASE
-                                WHEN lower(GeometryType(o.geom)) = 'linestring'
-                                    THEN ST_StartPoint(o.geom)
-                                -- hopefully the last part is really the end part of the multilinestring
-                                ELSE ST_StartPoint(ST_GeometryN(o.geom, 1))
-                            END,
+                        -- Start of the first part and end of the last part of a multilinestring,
+                        -- following the line where the road passes twice (road ending on itself)
+                        road_graph.get_line_extremity_reference(
+                            o.geom,
                             -- We need to pass the road code to force the calculation to keep references for this road
                             o.road_code,
-                            -- NULL::text,
+                            'start',
                             -- Use the road cache built before
                             TRUE
                         ) AS start_ref,
-                        road_graph.get_reference_from_point(
-                            -- ST_EndPoint could return NULL for a MULTILINESTRING
-                            CASE
-                                WHEN lower(GeometryType(o.geom)) = 'linestring'
-                                    THEN ST_EndPoint(o.geom)
-                                -- hopefully the last part is really the end part of the multilinestring
-                                ELSE ST_EndPoint(ST_GeometryN(geom, ST_NumGeometries(geom)))
-                            END,
-                            -- We need to pass the road code to force the calculation to keep references for this road
+                        road_graph.get_line_extremity_reference(
+                            o.geom,
                             o.road_code,
-                            -- NULL::text,
-                            -- Use the road cache built before
+                            'end',
                             TRUE
                         ) AS end_ref
                     FROM objects AS o

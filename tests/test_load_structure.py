@@ -3911,10 +3911,14 @@ def test_functions_search_path(rollback_db_connection: psycopg.Connection):
         "reorder_multilinestring_parts": "jit=off",
         "get_managed_object_geometry_from_references": "search_path=public",
         "get_geometry_reference_point": "search_path=public",
+        "get_line_extremity_reference": "search_path=public",
         "get_merged_geom_from_table_and_ids": "search_path=public",
         "get_reference_from_point": "search_path=public",
+        "get_road_linear_objects": "search_path=public",
         "get_road_point_from_reference": "search_path=public",
         "get_road_sections_from_snapped_line": "search_path=public",
+        "get_road_start_edge": "search_path=public",
+        "locate_point_on_road_line": "search_path=public",
         "get_road_substring_from_references": "search_path=public",
         "get_snapped_line_from_track": "search_path=public",
         "get_spatial_road": "search_path=public",
@@ -6173,3 +6177,253 @@ def test_check_graph_useless_nodes_crossing_edges(rollback_db_connection: psycop
     assert fetch_one(cursor)[0] == 2
     cursor.execute("SELECT count(*) FROM road_graph_editing.edges")
     assert fetch_one(cursor)[0] == edge_count
+
+
+# Roads ending on themselves, far from the test data. Lasso: tail A -> N (100 m),
+# loop N -> X (200 m) then X -> N (200 m). Closed ring: A -> B (200 m), B -> C (200 m), C -> A (283 m)
+LOOP_TAIL = "LINESTRING(300000 6700000, 300100 6700000)"
+LOOP_FIRST = "LINESTRING(300100 6700000, 300200 6700000, 300200 6700100)"
+LOOP_LAST = "LINESTRING(300200 6700100, 300100 6700100, 300100 6700000)"
+RING_EDGES = (
+    "LINESTRING(301000 6700000, 301200 6700000)",
+    "LINESTRING(301200 6700000, 301200 6700200)",
+    "LINESTRING(301200 6700200, 301000 6700000)",
+)
+
+
+def create_test_road(cursor: psycopg.Cursor, road_code: str, geometries: list[str]) -> list[int]:
+    """Create a road and insert its edges in the given order, with the triggers.
+
+    :param cursor: The database cursor
+    :param road_code: The code of the new road
+    :param geometries: The WKT geometries of the edges, in the order of insertion
+    :return: The ids of the inserted edges, in the order of insertion
+    """
+    cursor.execute(
+        """
+        INSERT INTO road_graph.roads (road_code, road_type, road_class)
+        SELECT %s, 'road', r.road_class
+        FROM road_graph.roads AS r
+        WHERE r.road_type = 'road'
+        LIMIT 1
+        """,
+        (road_code,),
+    )
+    edge_ids = []
+    for wkt in geometries:
+        cursor.execute(
+            """
+            INSERT INTO road_graph.edges (road_code, geom)
+            VALUES (%s, ST_GeomFromText(%s, 2154))
+            RETURNING id
+            """,
+            (road_code, wkt),
+        )
+        edge_ids.append(fetch_one(cursor)[0])
+    return edge_ids
+
+
+def get_test_road_edges(cursor: psycopg.Cursor, edge_ids: list[int]) -> list[tuple]:
+    """Get the links and the references of the given edges, in the given order.
+
+    :param cursor: The database cursor
+    :param edge_ids: The ids of the edges
+    :return: For each edge: previous and next edges, start and end abscissa, end cumulative
+    """
+    cursor.execute(
+        """
+        SELECT e.previous_edge_id, e.next_edge_id, e.start_abscissa, e.end_abscissa, e.end_cumulative
+        FROM unnest(%s::integer[]) WITH ORDINALITY AS x(id, ord)
+        JOIN road_graph.edges AS e ON e.id = x.id
+        ORDER BY x.ord
+        """,
+        (edge_ids,),
+    )
+    return cursor.fetchall()
+
+
+def get_test_road_issues(cursor: psycopg.Cursor, road_code: str) -> list[tuple]:
+    """Get the issues of the checks of the given road, except the useless nodes (G04).
+
+    :param cursor: The database cursor
+    :param road_code: The road code
+    :return: The check codes and edges of the issues
+    """
+    cursor.execute(
+        "SELECT check_code, edge_ids FROM road_graph.check_graph(NULL, %s) WHERE check_code != 'G04'",
+        ([road_code],),
+    )
+    return cursor.fetchall()
+
+
+@pytest.mark.parametrize("loop_order", ["first_then_last", "last_then_first"])
+def test_road_ending_on_itself(rollback_db_connection: psycopg.Connection, loop_order: str):
+    """A road ends on itself (lasso), without a BIS road: the last edge of the loop has no next edge,
+    the references follow the road until its end, and the checks find no issue.
+    The edges of the loop are created in both orders. The changes are rolled back at the end of the test."""
+    cursor = rollback_db_connection.cursor()
+
+    loop = [LOOP_FIRST, LOOP_LAST] if loop_order == "first_then_last" else [LOOP_LAST, LOOP_FIRST]
+    ids = create_test_road(cursor, "TEST_LOOP", [LOOP_TAIL, *loop])
+    tail_id = ids[0]
+    first_id, last_id = (ids[1], ids[2]) if loop_order == "first_then_last" else (ids[2], ids[1])
+
+    # Links without cycle, and references until the end of the road (500 m)
+    assert get_test_road_edges(cursor, [tail_id, first_id, last_id]) == [
+        (None, first_id, 0, 100, 100),
+        (tail_id, last_id, 100, 300, 300),
+        (first_id, None, 300, 500, 500),
+    ]
+    cursor.execute("SELECT array_agg(id ORDER BY edge_order) FROM road_graph.get_ordered_edges('TEST_LOOP')")
+    assert fetch_one(cursor)[0] == [tail_id, first_id, last_id]
+
+    # No inconsistent links (G06) nor branch (G07) at the node where the road ends on itself
+    assert get_test_road_issues(cursor, "TEST_LOOP") == []
+
+    # A point on this node gets the references of the first passage of the road
+    cursor.execute(
+        "SELECT road_graph.get_reference_from_point('SRID=2154;POINT(300100 6700000)', 'TEST_LOOP')"
+    )
+    assert fetch_one(cursor)[0]["abscissa"] == 100
+
+    # References to geometry, after the node
+    cursor.execute("""
+        SELECT
+            ST_AsText(
+                (road_graph.get_road_point_from_reference('TEST_LOOP', 0, 450, 0, 'right')->>'geom')::geometry
+            ),
+            round(ST_Length(
+                (
+                    road_graph.get_road_substring_from_references('TEST_LOOP', 0, 50, 0, 480, 0, 'right')
+                    ->>'geom'
+                )::geometry
+            )::numeric, 2)
+    """)
+    assert fetch_one(cursor) == ("POINT(300100 6700050)", 430)
+
+    # The lines ending on the node follow the road: the end of a line on the loop is its end (0+500),
+    # and the end of a line on the tail is the node (0+100)
+    cursor.execute("""
+        SELECT
+            road_graph.get_line_extremity_reference(l.geom, 'TEST_LOOP', 'start')->>'abscissa',
+            road_graph.get_line_extremity_reference(l.geom, 'TEST_LOOP', 'end')->>'abscissa'
+        FROM unnest(ARRAY[
+            'SRID=2154;LINESTRING(
+                300150 6700000, 300200 6700000, 300200 6700100, 300100 6700100, 300100 6700000
+            )',
+            'SRID=2154;LINESTRING(300050 6700000, 300100 6700000)',
+            'SRID=2154;LINESTRING(
+                300100 6700000, 300100 6700100, 300200 6700100, 300200 6700000, 300100 6700000
+            )'
+        ]::geometry[]) WITH ORDINALITY AS l(geom, ord)
+        ORDER BY l.ord
+    """)
+    assert cursor.fetchall() == [("150.00", "500.00"), ("50.00", "100.00"), ("500.00", "100.00")]
+
+
+def test_road_ending_on_itself_in_the_middle_of_an_edge(rollback_db_connection: psycopg.Connection):
+    """A road ends on itself in the middle of one of its edges: the edge is cut at the new node,
+    and the last edge has no next edge. The changes are rolled back at the end of the test."""
+    cursor = rollback_db_connection.cursor()
+
+    # The tail and the first edge of the loop are a single edge, cut by the end of the last edge
+    ids = create_test_road(
+        cursor,
+        "TEST_LOOP",
+        ["LINESTRING(300000 6700000, 300200 6700000, 300200 6700100)", LOOP_LAST],
+    )
+    cursor.execute(
+        """
+        SELECT e.id, e.previous_edge_id, e.next_edge_id, e.start_abscissa, e.end_abscissa
+        FROM road_graph.edges AS e
+        WHERE e.road_code = 'TEST_LOOP'
+        ORDER BY e.start_cumulative
+        """
+    )
+    rows = cursor.fetchall()
+    assert len(rows) == 3
+    tail, first, last = rows
+    assert last[0] == ids[1]
+    assert tail[1:] == (None, first[0], 0, 100)
+    assert first[1:] == (tail[0], last[0], 100, 300)
+    assert last[1:] == (first[0], None, 300, 500)
+    assert get_test_road_issues(cursor, "TEST_LOOP") == []
+
+
+def test_road_starting_on_itself(rollback_db_connection: psycopg.Connection):
+    """A road starts with a loop, then continues: the first edge of the loop has no previous edge,
+    and the last edge of the loop is followed by the rest of the road.
+    The changes are rolled back at the end of the test."""
+    cursor = rollback_db_connection.cursor()
+
+    first_id, last_id, next_id = create_test_road(
+        cursor,
+        "TEST_LOOP",
+        [LOOP_FIRST, LOOP_LAST, "LINESTRING(300100 6700000, 300000 6700000)"],
+    )
+    assert get_test_road_edges(cursor, [first_id, last_id, next_id]) == [
+        (None, last_id, 0, 200, 200),
+        (first_id, next_id, 200, 400, 400),
+        (last_id, None, 400, 500, 500),
+    ]
+    assert get_test_road_issues(cursor, "TEST_LOOP") == []
+
+
+@pytest.mark.parametrize("insertion_order", [(0, 1, 2), (0, 2, 1)])
+def test_closed_ring_road(rollback_db_connection: psycopg.Connection, insertion_order: tuple):
+    """A road ends on its start (closed ring), without a BIS road: the ring starts at the marker 0,
+    created at the start of the first edge, and its last edge has no next edge.
+    The edges are created in two orders. The changes are rolled back at the end of the test."""
+    cursor = rollback_db_connection.cursor()
+
+    inserted_ids = create_test_road(cursor, "TEST_RING", [RING_EDGES[i] for i in insertion_order])
+    ids = [inserted_ids[insertion_order.index(i)] for i in range(3)]
+    assert get_test_road_edges(cursor, ids) == [
+        (None, ids[1], 0, 200, 200),
+        (ids[0], ids[2], 200, 400, 400),
+        (ids[1], None, 400, 682.84, 682.84),
+    ]
+    assert get_test_road_issues(cursor, "TEST_RING") == []
+
+    # The node where the ring starts is not useless
+    cursor.execute(
+        """
+        SELECT count(*)
+        FROM road_graph.check_graph(ARRAY['G04'], ARRAY['TEST_RING'])
+        WHERE edge_ids @> %s::integer[]
+        """,
+        ([ids[0], ids[2]],),
+    )
+    assert fetch_one(cursor)[0] == 0
+
+    # Updating the last edge keeps the ring open at its start
+    cursor.execute("UPDATE road_graph.edges SET no_intersection_cutting = False WHERE id = %s", (ids[2],))
+    assert get_test_road_edges(cursor, ids)[2] == (ids[1], None, 400, 682.84, 682.84)
+
+
+def test_relink_road_ending_on_itself(rollback_db_connection: psycopg.Connection):
+    """The links of a road ending on itself, made before the version 0.10 (the last edge followed by the first
+    edge of the loop), are fixed by the action relink_edges of the check G06.
+    The changes are rolled back at the end of the test."""
+    cursor = rollback_db_connection.cursor()
+
+    tail_id, first_id, last_id = create_test_road(cursor, "TEST_LOOP", [LOOP_TAIL, LOOP_FIRST, LOOP_LAST])
+    cursor.execute("SET LOCAL road.graph.disable.trigger = '1'")
+    cursor.execute("UPDATE road_graph.edges SET next_edge_id = %s WHERE id = %s", (first_id, last_id))
+    cursor.execute("UPDATE road_graph.edges SET previous_edge_id = %s WHERE id = %s", (last_id, first_id))
+    cursor.execute("SET LOCAL road.graph.disable.trigger = '0'")
+
+    cursor.execute(
+        "SELECT check_code, edge_ids FROM road_graph.check_graph(ARRAY['G06'], ARRAY['TEST_LOOP'])"
+    )
+    assert cursor.fetchall() == [("G06", [first_id, last_id])]
+    cursor.execute(
+        "SELECT road_graph.fix_graph_relink_edges(%s)",
+        (json.dumps({"road_code": "TEST_LOOP"}),),
+    )
+    assert fetch_one(cursor)[0]["status"] == "success"
+    assert get_test_road_edges(cursor, [tail_id, first_id, last_id]) == [
+        (None, first_id, 0, 100, 100),
+        (tail_id, last_id, 100, 300, 300),
+        (first_id, None, 300, 500, 500),
+    ]
