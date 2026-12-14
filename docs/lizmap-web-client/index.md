@@ -213,7 +213,27 @@ of the same layer.
 ### 1. Install the module
 
 Install the module [lizmap-roadnetwork-module](https://github.com/3liz/lizmap-roadnetwork-module)
-in Lizmap Web Client 3.9 or 3.10, as explained in its README.
+in Lizmap Web Client 3.9 or 3.10, as explained in its README, for example with Composer
+in the folder `lizmap/my-packages`:
+
+```bash
+cp -n lizmap/my-packages/composer.json.dist lizmap/my-packages/composer.json
+composer require --working-dir=lizmap/my-packages "lizmap/lizmap-roadnetwork-module"
+```
+
+Then **activate** the module and run the installer, from the folder of Lizmap Web Client:
+
+```bash
+php lizmap/install/configurator.php roadnetwork
+php lizmap/install/installer.php
+./lizmap/install/clean_vartmp.sh
+./lizmap/install/set_rights.sh
+```
+
+!!! warning
+    Without the command `configurator.php`, the module is not activated: the tools are not displayed,
+    without any message.
+
 The installation creates the group of users **Road network Lizmap**, with the right
 **Use the road network tools in the map**. In the Lizmap administration, add the users to this group,
 or give this right to other groups: the tools are only loaded for the users with this right.
@@ -305,6 +325,29 @@ in the `media/js/` folder of the Lizmap repository. To use the module instead:
 3. create the function `query_to_geojson`, if it is not in the database yet,
 4. delete the files `road_network.js`, `road_network.css` and `road_network.csv` from the `media/js/` folder:
    otherwise, the tools may be started twice.
+
+## Troubleshooting
+
+If the **Graphe routier** panel is not displayed in the map, the module has not loaded the tools for this project.
+Look for the text `roadNetworkConfig` in the source of the map page: if it is missing, check the following points.
+
+These causes give **no message**:
+
+* the module is not activated: run the command `configurator.php`, see [Install the module](#1-install-the-module),
+* the user does not have the right **Use the road network tools in the map**: add the user to the group
+  **Road network Lizmap**, then log in again,
+* the variable `road_network_edges_layer_id` is not a variable of the **project**
+  (*Project properties* > *Variables*).
+
+The other causes are written in the **Lizmap admin log**, with the text `roadnetwork module`:
+
+* the layer of the variable `road_network_edges_layer_id` does not exist in the project,
+  for example after the project has been created again with other layer IDs,
+* the actions file `.qgs.action` is missing, or the actions of the `edges` layer are missing in it,
+* the `edges` layer is not a PostgreSQL layer, or its database cannot be queried from Lizmap Web Client,
+* the function `public.lizmap_get_data(json)` or `query_to_geojson(text)` is missing in the database.
+  The function `query_to_geojson` is searched without schema: it must be in the `search_path`
+  of the PostgreSQL user of Lizmap Web Client, for example in the schema `public`.
 
 ## Translations
 
