@@ -581,7 +581,7 @@
   <a href="#road-network" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Réseau routier
+        Road network
       
     </span>
   </a>
@@ -592,7 +592,7 @@
   <a href="#topology" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Topologie
+        Topology
       
     </span>
   </a>
@@ -603,7 +603,7 @@
   <a href="#position-and-references" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Position et références
+        Position and references
       
     </span>
   </a>
@@ -614,7 +614,7 @@
   <a href="#linear-referencing" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Référencement linéaire
+        Linear referencing
       
     </span>
   </a>
@@ -625,7 +625,7 @@
   <a href="#corner-cases" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Cas particuliers
+        Corner cases
       
     </span>
   </a>
@@ -636,7 +636,7 @@
   <a href="#glossary" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Glossaire
+        Glossary
       
     </span>
   </a>
@@ -1268,7 +1268,7 @@
   <a href="#road-network" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Réseau routier
+        Road network
       
     </span>
   </a>
@@ -1279,7 +1279,7 @@
   <a href="#topology" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Topologie
+        Topology
       
     </span>
   </a>
@@ -1290,7 +1290,7 @@
   <a href="#position-and-references" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Position et références
+        Position and references
       
     </span>
   </a>
@@ -1301,7 +1301,7 @@
   <a href="#linear-referencing" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Référencement linéaire
+        Linear referencing
       
     </span>
   </a>
@@ -1312,7 +1312,7 @@
   <a href="#corner-cases" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Cas particuliers
+        Corner cases
       
     </span>
   </a>
@@ -1323,7 +1323,7 @@
   <a href="#glossary" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Glossaire
+        Glossary
       
     </span>
   </a>
@@ -1350,100 +1350,105 @@
   
 
 
-<h1 id="presentation-of-the-plugin-concepts">Présentation des concepts de l'extension<a class="headerlink" href="#presentation-of-the-plugin-concepts" title="Permanent link">#</a></h1>
-<p>L'extension RoadNetwork aide à gérer un <strong>réseau routier départemental topologique</strong>
-et à faire du <strong>référencement linéaire</strong> avec <strong>QGIS</strong> et <strong>PostGIS</strong>.</p>
-<p><img alt="Réseau routier dans QGIS" src="../../media/concepts/road_network_background.png" /></p>
-<h2 id="road-network">Réseau routier<a class="headerlink" href="#road-network" title="Permanent link">#</a></h2>
-<p>Chaque <strong>route</strong> :</p>
+<h1 id="presentation-of-the-plugin-concepts">Presentation of the plugin concepts<a class="headerlink" href="#presentation-of-the-plugin-concepts" title="Permanent link">#</a></h1>
+<p>The RoadNetwork plugin helps to manage a <strong>topological county road network</strong>
+and to perform <strong>linear referencing</strong> with <strong>QGIS</strong> and <strong>PostGIS</strong>.</p>
+<p><img alt="Road network in QGIS" src="../../media/concepts/road_network_background.png" /></p>
+<h2 id="road-network">Road network<a class="headerlink" href="#road-network" title="Permanent link">#</a></h2>
+<p>Each <strong>road</strong>:</p>
 <ul>
-<li>a un <strong>identifiant</strong>, par exemple <code>D907</code>,</li>
-<li>est composée d'une <strong>suite de tronçons ordonnés</strong> (lignes simples).</li>
+<li>has an <strong>identification</strong>, e.g. <code>D907</code>,</li>
+<li>is composed of a <strong>series of ordered edges</strong> (simple linestrings).</li>
 </ul>
-<p>Des <strong>bornes</strong> sont positionnées le long des routes. Leur position est souvent mesurée avec un <strong>GPS</strong> <code>(X,Y)</code>.</p>
-<p><img alt="Borne sur le terrain" src="../../media/concepts/marker_photo.png" /></p>
-<h2 id="topology">Topologie<a class="headerlink" href="#topology" title="Permanent link">#</a></h2>
-<p>Le réseau routier est un <strong>graphe</strong> construit avec des <strong>tronçons</strong> et des <strong>nœuds</strong> :</p>
+<p><strong>Markers</strong> are positioned along the roads. Their position is often measured with a <strong>GPS</strong> <code>(X,Y)</code>.</p>
+<p><img alt="Marker on the ground" src="../../media/concepts/marker_photo.png" /></p>
+<h2 id="topology">Topology<a class="headerlink" href="#topology" title="Permanent link">#</a></h2>
+<p>The road network is a <strong>graph</strong> built with <strong>edges</strong> and <strong>nodes</strong>:</p>
 <ul>
-<li>chaque tronçon a un <strong>nœud de début</strong> et un <strong>nœud de fin</strong>,</li>
-<li>un tronçon peut avoir un tronçon <strong>précédent</strong> et un tronçon <strong>suivant</strong>,</li>
-<li>les <strong>tronçons qui se croisent</strong> sont coupés par un <strong>nœud</strong> (s'ils sont au même niveau).</li>
+<li>each edge has a <strong>start node</strong> and an <strong>end node</strong>,</li>
+<li>an edge can have a <strong>previous</strong> edge and a <strong>next</strong> edge,</li>
+<li><strong>intersecting edges</strong> are cut by a <strong>node</strong> (if they are on the same level).</li>
 </ul>
-<p><img alt="Graphe des tronçons et des nœuds" src="../../media/concepts/edge_node_graph.png" /></p>
-<h2 id="position-and-references">Position et références<a class="headerlink" href="#position-and-references" title="Permanent link">#</a></h2>
-<p>Cette organisation simple en <strong>routes, tronçons et bornes</strong> permet de déterminer
-la position de tout objet à partir :</p>
+<p>A road can <strong>end on itself</strong>, without creating another road: its last edge ends at a node of the road (loop),
+or at its start (closed ring). This last edge has no next edge. A closed ring starts at its first marker,
+for example its marker 0. A road can also start on itself, with a loop before the rest of the road.</p>
+<p>At the node where the road passes twice, a point gets the references of the first passage of the road,
+whereas the end of a line following the loop gets the references of the end of the road.</p>
+<p><img alt="Edges and nodes graph" src="../../media/concepts/edge_node_graph.png" /></p>
+<h2 id="position-and-references">Position and references<a class="headerlink" href="#position-and-references" title="Permanent link">#</a></h2>
+<p>This simple organization of <strong>roads, edges and markers</strong> allows to determine
+the position of any object based on:</p>
 <ul>
-<li>d'un <strong>code de route</strong> : <code>D902</code>,</li>
-<li>d'un <strong>code de borne</strong> : <code>1</code>,</li>
-<li>d'une <strong>abscisse</strong> : <code>500m</code>.</li>
+<li>a <strong>road code</strong>: <code>D902</code>,</li>
+<li>a <strong>marker code</strong>: <code>1</code>,</li>
+<li>an <strong>abscissa</strong>: <code>500m</code>.</li>
 </ul>
-<p>Vous pouvez aussi indiquer un <strong>décalage</strong> optionnel, par exemple <code>3m</code>, et un <strong>côté</strong>, par exemple <code>left</code>.</p>
-<p><img alt="Schéma des références" src="../../media/concepts/references_schema.png" /></p>
-<p>Tout point situé à moins de <strong>50m</strong> d'une route a des <strong>références</strong> :
+<p>You can also provide an optional <strong>offset</strong>, e.g. <code>3m</code>, and a <strong>side</strong>, e.g. <code>left</code>.</p>
+<p><img alt="References schema" src="../../media/concepts/references_schema.png" /></p>
+<p>Any point within a distance of <strong>50m</strong> of any road will have its <strong>references</strong>:
 <code>D902 PR 1 + 500m (3m left)</code>.</p>
-<h2 id="linear-referencing">Référencement linéaire<a class="headerlink" href="#linear-referencing" title="Permanent link">#</a></h2>
-<p>Chaque objet, <strong>point</strong> ou <strong>(multi)ligne</strong>, est défini par ses <strong>références</strong>
-calculées à partir du réseau routier :</p>
+<h2 id="linear-referencing">Linear referencing<a class="headerlink" href="#linear-referencing" title="Permanent link">#</a></h2>
+<p>Each data object, <strong>point</strong> or <strong>(multi)linestring</strong>, is defined by its <strong>references</strong>
+calculated from the road network:</p>
 <ul>
-<li><strong>Points</strong> : arbres, lampadaires, accidents de la route, etc.</li>
-<li><strong>Lignes</strong> : peintures, glissières de sécurité, travaux, etc.</li>
+<li><strong>Points</strong>: trees, street lights, car accidents, etc.</li>
+<li><strong>Linestrings</strong>: paintings, safety barriers, roadworks, etc.</li>
 </ul>
-<p>Il faut pouvoir :</p>
+<p>We must be able to:</p>
 <ul>
-<li><strong>calculer les références</strong> à partir de la géométrie de l'objet,</li>
-<li><strong>créer une géométrie</strong> à partir de références données :<ul>
-<li>un <strong>point</strong>,</li>
-<li>une <strong>multi-ligne</strong> entre deux références.</li>
+<li><strong>calculate the references</strong> from the object geometry,</li>
+<li><strong>create a geometry</strong> based on given references:<ul>
+<li>a <strong>point</strong>,</li>
+<li>a <strong>multi-linestring</strong> between two references.</li>
 </ul>
 </li>
 </ul>
-<p><img alt="Illustration du référencement linéaire" src="../../media/concepts/illustration.png" /></p>
-<h2 id="corner-cases">Cas particuliers<a class="headerlink" href="#corner-cases" title="Permanent link">#</a></h2>
-<p><strong>Discontinuité</strong> : des tronçons peuvent avoir été supprimés (ou avoir changé de statut).</p>
-<p><img alt="Discontinuité" src="../../media/concepts/discontinuity.png" /></p>
-<p>Les <strong>giratoires</strong> ont leur propre code de route, par exemple <code>GIR D35-D80</code>, et coupent les autres routes.</p>
-<p><img alt="Principes des giratoires" src="../../media/concepts/roundabout_principles.png" /></p>
-<h2 id="glossary">Glossaire<a class="headerlink" href="#glossary" title="Permanent link">#</a></h2>
+<p><img alt="Linear referencing illustration" src="../../media/concepts/illustration.png" /></p>
+<h2 id="corner-cases">Corner cases<a class="headerlink" href="#corner-cases" title="Permanent link">#</a></h2>
+<p><strong>Discontinuity</strong>: edges could have been deleted (or have changed status).</p>
+<p><img alt="Discontinuity" src="../../media/concepts/discontinuity.png" /></p>
+<p><strong>Roundabouts</strong> have their own road code, e.g. <code>GIR D35-D80</code>, and cut the other roads.</p>
+<p><img alt="Roundabout principles" src="../../media/concepts/roundabout_principles.png" /></p>
+<h2 id="glossary">Glossary<a class="headerlink" href="#glossary" title="Permanent link">#</a></h2>
 <table>
 <thead>
 <tr>
 <th>Concept</th>
-<th>Définition</th>
+<th>Definition</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Graphe</td>
-<td>Graphe orienté composé d'un ensemble de tronçons et de nœuds, qui représente le réseau routier sous la forme d'un filaire de voies, correspondant à l'axe de la chaussée.</td>
+<td>Graph</td>
+<td>A directed graph made of a set of edges and nodes representing the road network as a road centerline network, matching the axis of the carriageway.</td>
 </tr>
 <tr>
-<td>Route</td>
-<td>Suite consécutive de tronçons formant une route / une voie (par exemple D115).</td>
+<td>Road</td>
+<td>A consecutive sequence of edges forming a road / a way (e.g. D115).</td>
 </tr>
 <tr>
-<td>Tronçon</td>
-<td>Portion de route. Un tronçon est un segment orienté reliant deux nœuds (ligne simple).</td>
+<td>Edge</td>
+<td>Portion of a road. An edge is a directed segment linking two nodes (simple line).</td>
 </tr>
 <tr>
-<td>Nœud</td>
-<td>Les nœuds représentent les sommets de début et de fin de chaque tronçon.</td>
+<td>Node</td>
+<td>The nodes represent the start and end vertices of each edge.</td>
 </tr>
 <tr>
-<td>Borne</td>
-<td>Point créé par le gestionnaire du réseau routier, matérialisé physiquement sur le terrain par des marques peintes associées aux bornes kilométriques.</td>
+<td>Marker</td>
+<td>Point created by the road network manager, physically materialized on the ground by painted marks associated with kilometer markers.</td>
 </tr>
 <tr>
-<td>Borne virtuelle</td>
-<td>Point créé par l'administrateur SIG pour faciliter l'administration du graphe, en particulier le calcul du point de repère + abscisse.</td>
+<td>Virtual marker</td>
+<td>Point created by the GIS administrator to make the administration of the graph easier, especially the computation of the reference point + abscissa.</td>
 </tr>
 <tr>
-<td>Point de repère (PR)</td>
-<td>Anciennement appelé point kilométrique (PK).</td>
+<td>Reference point (PR, <em>point de repère</em>)</td>
+<td>Formerly known as kilometer point.</td>
 </tr>
 <tr>
-<td>Données métier ou thématiques</td>
-<td>Ensemble de données thématiques superposées au graphe et liées topologiquement à celui-ci. Il peut s'agir de données ponctuelles (par exemple la signalisation verticale) ou linéaires (par exemple le revêtement de chaussée).</td>
+<td>Business or thematic data</td>
+<td>Set of thematic data overlaid on the graph and topologically linked to it. It can be point data (e.g. road signs) or linear data (e.g. pavement surface).</td>
 </tr>
 </tbody>
 </table>
