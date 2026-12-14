@@ -1369,6 +1369,11 @@ and to perform <strong>linear referencing</strong> with <strong>QGIS</strong> an
 <li>an edge can have a <strong>previous</strong> edge and a <strong>next</strong> edge,</li>
 <li><strong>intersecting edges</strong> are cut by a <strong>node</strong> (if they are on the same level).</li>
 </ul>
+<p>A road can <strong>end on itself</strong>, without creating another road: its last edge ends at a node of the road (loop),
+or at its start (closed ring). This last edge has no next edge. A closed ring starts at its first marker,
+for example its marker 0. A road can also start on itself, with a loop before the rest of the road.</p>
+<p>At the node where the road passes twice, a point gets the references of the first passage of the road,
+whereas the end of a line following the loop gets the references of the end of the road.</p>
 <p><img alt="Edges and nodes graph" src="../media/concepts/edge_node_graph.png" /></p>
 <h2 id="position-and-references">Position and references<a class="headerlink" href="#position-and-references" title="Permanent link">#</a></h2>
 <p>This simple organization of <strong>roads, edges and markers</strong> allows to determine

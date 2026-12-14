@@ -193,6 +193,18 @@
 <p>The parameter _impacts, returned by the function get_editing_session_impacts, allows to update only the objects which may be impacted by the modifications of an editing session. All the objects of the given roads are updated if it is NULL.</p></td>
                                     </tr>
                                     <tr>
+                                        <td><a href="routines/get_road_previous_marker_from_p_655a83a7.html">get_road_previous_marker_from_point(_road_code text, _point geometry, _use_cache boolean DEFAULT false, _edge_id integer DEFAULT NULL::integer, _last_passage boolean DEFAULT false)</a></td>
+                                        <td>FUNCTION</td>
+                                        <td>plpgsql</td>
+                                        <td>false</td>
+                                        <td>TABLE(id integer, road_code text, code integer, abscissa real, geom geometry, road_linestring_from_marker_to_point geometry, road_linestring_from_start_to_point geometry, closing_multilinestring geometry, is_next_edge_start_marker boolean, cumulative real)</td>
+                                        <td>INVOKER</td>
+                                        <td><p>Get the closest upstream marker for the given road from a given point. This function can use roads cached objects generated beforehand via function build_road_cached_objects. Or use a full SQL query with no use of temporary tables, depending of the paramter _use_cache</p>
+<p>The point is located along the road. When the road passes several times at the closest distance from the point, for example at the node where a road ends on itself, the first passage is used. If _edge_id is given, the point is located on the part of the road made by this edge, and the last passage on this part is used if _last_passage is True (end of an edge ending on its start node).</p>
+<p>Illustration |m0&mdash;-m1&mdash;-|  |-m2-m2b&mdash;-m3&mdash;-|    p3   m4  |&mdash;&mdash;&ndash;m5&mdash;| p0     p1                         p2 p0 -&gt; marker is m1 p1 -&gt; marker is m2b (virtual marker with a non-null abscissa) p2 -&gt; marker is m3 p3 -&gt; marker is m4, since it is the start marker of the first next edge and p3 is not on a real previous edge.</p>
+<p>The function also returns: * the simple linestring (no gaps) made by merging all edges linestrings from the marker to the point * the simple linestring (no gaps) made by merging all edges linestrings from the start to the point * the multilinestring made by collecting all connectors between end and start points, which will help to remove them from linestrings to create the definitive geometry (with gaps) * if the found marker is the start marker of the next edge (for p3-like cases when the point is between two edges)</p></td>
+                                    </tr>
+                                    <tr>
                                         <td><a href="routines/check_graph_useless_nodes__road_cf97e975.html">check_graph_useless_nodes(_road_codes text[], _options jsonb)</a></td>
                                         <td>FUNCTION</td>
                                         <td>plpgsql</td>
@@ -200,8 +212,19 @@
                                         <td>TABLE(check_code text, check_title text, severity text, road_code text, edge_ids integer[], node_ids integer[], marker_ids integer[], details jsonb, fix_action text, fix_params jsonb, geom geometry, geom_detail geometry)</td>
                                         <td>INVOKER</td>
                                         <td><p>Check G04 run by the function check_graph: find the useless nodes, which can be deleted.</p>
-<p>An issue is returned for each node without edge (only when all the roads are checked), and for each node between two edges of the same road which can be merged: one edge arrives at the node and the other one leaves it, with the same value of no_intersection_cutting, they do not form a loop, and they only touch each other at the node. The details give the node type (no_edge or two_edges) and the road code of the edges.</p>
+<p>An issue is returned for each node without edge (only when all the roads are checked), and for each node between two edges of the same road which can be merged: one edge arrives at the node and the other one leaves it, with the same value of no_intersection_cutting, they do not form a loop, and they only touch each other at the node. The node where a closed ring starts is not useless: the arriving edge has no next edge, and the leaving edge has no previous edge (except for the roundabouts, whose edges have no links). The details give the node type (no_edge or two_edges) and the road code of the edges.</p>
 <p>The issue can be fixed with the action delete_node, which deletes the node: the triggers merge the two edges.</p></td>
+                                    </tr>
+                                    <tr>
+                                        <td><a href="routines/get_edge_links_cycle__edge_id_i_76bce830.html">get_edge_links_cycle(_edge_id integer, _previous_edge_id integer, _next_edge_id integer)</a></td>
+                                        <td>FUNCTION</td>
+                                        <td>sql</td>
+                                        <td>false</td>
+                                        <td>integer[]</td>
+                                        <td>INVOKER</td>
+                                        <td><p>Find the cycle created by the given previous and next edges of an edge, if any.</p>
+<p>The next edges are followed from the given next edge, and the previous edges from the given previous edge, using the stored links of the other edges. The given edge itself is not read from the table: the function can be used in a BEFORE trigger, before the links of the edge are stored.</p>
+<p>It returns the ids of the edges of the cycle, ending with the given edge, or NULL if there is no cycle.</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/after_edge_insert_or_update___889d4a3f.html">after_edge_insert_or_update()</a></td>
@@ -210,7 +233,7 @@
                                         <td>false</td>
                                         <td>trigger</td>
                                         <td>INVOKER</td>
-                                        <td><p>Multiples opérations lancées suite à la modification d&rsquo;un troncon. Déplacement du noeud initial et terminal liés si besoin. Suppression des noeuds orphelins si besoin. Création des noeuds non existants à l&rsquo;intersection avec les autres edges seulement pour les edges de même niveau</p></td>
+                                        <td><p>Multiples opérations lancées suite à la modification d&rsquo;un troncon. Déplacement du noeud initial et terminal liés si besoin. Suppression des noeuds orphelins si besoin. Création des noeuds non existants à l&rsquo;intersection avec les autres edges seulement pour les edges de même niveau Quand les liens du tronçon ferment un anneau, le lien vers le tronçon partant du premier repère de la route est supprimé.</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/get_managed_objects_impacts_fil_7144198f.html">get_managed_objects_impacts_filter(_geometry_type text, _table_cols text[], _geometry_column text)</a></td>
@@ -242,13 +265,15 @@
 <p>The issue can be fixed with the action collapse_edge, which deletes the edge and merges its nodes, adding its geometry to the next or previous edge of the same road: the node to keep is the node with the most edges, or else the node with the lowest id, and is the first node of node_ids. The only edge of a road has no fix action.</p></td>
                                     </tr>
                                     <tr>
-                                        <td><a href="routines/get_reference_from_point__point_3c39ef66.html">get_reference_from_point(_point geometry, _road_code text DEFAULT NULL::text, _use_cache boolean DEFAULT false)</a></td>
+                                        <td><a href="routines/get_line_extremity_reference__l_c606c8a5.html">get_line_extremity_reference(_line geometry, _road_code text, _extremity text DEFAULT &#39;start&#39;::text, _use_cache boolean DEFAULT false)</a></td>
                                         <td>FUNCTION</td>
                                         <td>plpgsql</td>
                                         <td>false</td>
                                         <td>jsonb</td>
                                         <td>INVOKER</td>
-                                        <td><p>Calculate the references for the given point. The second parameter _road_code allows to narrow the search to the specified road. Since this method is heavily used and the calculation is costly, we can pass a third parameter _use_cache which allows to use a pre-generated cache (to be build before using this function).</p></td>
+                                        <td><p>Calculate the references of the start or the end of a line (_extremity: start or end).</p>
+<p>The start of a multilinestring is the start of its first part, and its end is the end of its last part. With a road code, the extremity is located on the edge of the road closest to the line near the extremity: when the road passes several times at the extremity, for example at the node where a road ends on itself, the references follow the line, and not the first passage of the road.</p>
+<p>It returns the references as get_reference_from_point.</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/get_updated_roads_from_editing__6a3e58b6.html">get_updated_roads_from_editing_session(_editing_session_id integer)</a></td>
@@ -298,7 +323,7 @@
                                         <td>TABLE(check_code text, check_title text, severity text, road_code text, edge_ids integer[], node_ids integer[], marker_ids integer[], details jsonb, fix_action text, fix_params jsonb, geom geometry, geom_detail geometry)</td>
                                         <td>INVOKER</td>
                                         <td><p>Check G07 run by the function check_graph: find the roads with branches, for example the ramps or the carriageways of a road using the code of the road.</p>
-<p>An issue is returned for each node with more than two edges of the same road. The roundabouts are ignored, and the edges starting and ending at the same node. The main line of the road at the node is given by the edge arriving at the node and the edge leaving it which are the most aligned: the other edges are the branches. The details give the number of edges at the node, and the ids of the edges of the main line and of the branches. The line of the issue shows the branches.</p>
+<p>An issue is returned for each node with more than two edges of the same road. The roundabouts are ignored, and the edges starting and ending at the same node. A road can end on itself: its last edge, without next edge, ends at a node of the road (loop). This node, with three edges of the road, is not a branch. A road starting on itself is accepted the same way. The main line of the road at the node is given by the edge arriving at the node and the edge leaving it which are the most aligned: the other edges are the branches. The details give the number of edges at the node, and the ids of the edges of the main line and of the branches. The line of the issue shows the branches.</p>
 <p>The issue must be fixed manually, for example by giving another road code to the edges of the branches.</p></td>
                                     </tr>
                                     <tr>
@@ -340,7 +365,7 @@
                                         <td>false</td>
                                         <td>json</td>
                                         <td>INVOKER</td>
-                                        <td><p>Return the references of the given edge start and end point. Could be used to UPDATE the edges of a road. By default does not use road object cache store in a temporary table. This behaviour can be overriden by setting _use_cache TO True;</p></td>
+                                        <td><p>Return the references of the given edge start and end point. The points are located on the part of the road made by the edge: the end of the last edge of a road ending on itself, or of a roundabout, gets the length of the road, and not the references of its first passage. Could be used to UPDATE the edges of a road. By default does not use road object cache store in a temporary table. This behaviour can be overriden by setting _use_cache TO True;</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/get_or_create_edge_node__point__c0a07fc7.html">get_or_create_edge_node(_point geometry, _create boolean)</a></td>
@@ -368,7 +393,7 @@
                                         <td>false</td>
                                         <td>trigger</td>
                                         <td>INVOKER</td>
-                                        <td><p>During the creation or modification of an edge, we verify that the upstream and downstream nodes exist within 50 cm of the start and end of the edge. If they do, we use them and update the edge geometry so that the start and end are exactly on these nodes. Otherwise, we create the missing nodes. Additionally, during the creation of an edge, if the road code is provided and no marker 0 exists for this road, we automatically create one at the start of the edge. During the modification of an edge, if the starting point of the edge is modified and the marker 0 of the road is positioned at this starting point, we move marker 0 to this new starting point. When the geometry of an edge is only reversed, its start and end nodes are swapped, its previous and next edges are calculated again, and the marker 0 is not moved. Finally, we calculate the references (marker, abscissa, cumulative) for the start and end of the edge based on its geometry and position on the road.</p></td>
+                                        <td><p>During the creation or modification of an edge, we verify that the upstream and downstream nodes exist within 50 cm of the start and end of the edge. If they do, we use them and update the edge geometry so that the start and end are exactly on these nodes. Otherwise, we create the missing nodes. Additionally, during the creation of an edge, if the road code is provided and no marker 0 exists for this road, we automatically create one at the start of the edge. During the modification of an edge, if the starting point of the edge is modified and the marker 0 of the road is positioned at this starting point, we move marker 0 to this new starting point. When the geometry of an edge is only reversed, its start and end nodes are swapped, its previous and next edges are calculated again, and the marker 0 is not moved. The missing previous and next edges are chosen among the edges of the road touching the edge and not linked to another edge, without creating a cycle: the last edge of a road ending on itself has no next edge. A closed ring starts at the first marker of the road (see after_edge_insert_or_update). Finally, we calculate the references (marker, abscissa, cumulative) for the start and end of the edge based on its geometry and position on the road.</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/copy_data_to_editing_session__e_942c81d3.html">copy_data_to_editing_session(_editing_session_id integer)</a></td>
@@ -478,15 +503,6 @@
 </ul></td>
                                     </tr>
                                     <tr>
-                                        <td><a href="routines/get_managed_object_geometry_fro_24c51c03.html">get_managed_object_geometry_from_references(_road_code text, _start_marker_code integer, _start_abscissa real, _end_marker_code integer, _end_abscissa real, _offset real, _side text)</a></td>
-                                        <td>FUNCTION</td>
-                                        <td>plpgsql</td>
-                                        <td>false</td>
-                                        <td>jsonb</td>
-                                        <td>INVOKER</td>
-                                        <td><p>Get the geometry of a managed object from its references, with the functions get_road_point_from_reference for a point (_end_marker_code is NULL) or get_road_substring_from_references for a line. It returns NULL with a warning instead of raising an exception if the geometry cannot be calculated, for example if the end references are before the start references.</p></td>
-                                    </tr>
-                                    <tr>
                                         <td><a href="routines/toggle_foreign_key_constraints__12b5438f.html">toggle_foreign_key_constraints(_toggle boolean DEFAULT true)</a></td>
                                         <td>FUNCTION</td>
                                         <td>plpgsql</td>
@@ -497,15 +513,24 @@
 <p>Under the hood, it drops or drops &amp; creates the constraint depending on the value of the _toggle parameter</p></td>
                                     </tr>
                                     <tr>
-                                        <td><a href="routines/get_road_previous_marker_from_p_f5bf9fb7.html">get_road_previous_marker_from_point(_road_code text, _point geometry, _use_cache boolean DEFAULT false)</a></td>
+                                        <td><a href="routines/get_managed_object_geometry_fro_24c51c03.html">get_managed_object_geometry_from_references(_road_code text, _start_marker_code integer, _start_abscissa real, _end_marker_code integer, _end_abscissa real, _offset real, _side text)</a></td>
                                         <td>FUNCTION</td>
                                         <td>plpgsql</td>
                                         <td>false</td>
-                                        <td>TABLE(id integer, road_code text, code integer, abscissa real, geom geometry, road_linestring_from_marker_to_point geometry, road_linestring_from_start_to_point geometry, closing_multilinestring geometry, is_next_edge_start_marker boolean, cumulative real)</td>
+                                        <td>jsonb</td>
                                         <td>INVOKER</td>
-                                        <td><p>Get the closest upstream marker for the given road from a given point. This function can use roads cached objects generated beforehand via function build_road_cached_objects. Or use a full SQL query with no use of temporary tables, depending of the paramter _use_cache</p>
-<p>Illustration |m0&mdash;-m1&mdash;-|  |-m2-m2b&mdash;-m3&mdash;-|    p3   m4  |&mdash;&mdash;&ndash;m5&mdash;| p0     p1                         p2 p0 -&gt; marker is m1 p1 -&gt; marker is m2b (virtual marker with a non-null abscissa) p2 -&gt; marker is m3 p3 -&gt; marker is m4, since it is the start marker of the first next edge and p3 is not on a real previous edge.</p>
-<p>The function also returns: * the simple linestring (no gaps) made by merging all edges linestrings from the marker to the point * the simple linestring (no gaps) made by merging all edges linestrings from the start to the point * the multilinestring made by collecting all connectors between end and start points, which will help to remove them from linestrings to create the definitive geometry (with gaps) * if the found marker is the start marker of the next edge (for p3-like cases when the point is between two edges)</p></td>
+                                        <td><p>Get the geometry of a managed object from its references, with the functions get_road_point_from_reference for a point (_end_marker_code is NULL) or get_road_substring_from_references for a line. It returns NULL with a warning instead of raising an exception if the geometry cannot be calculated, for example if the end references are before the start references.</p></td>
+                                    </tr>
+                                    <tr>
+                                        <td><a href="routines/get_road_start_edge__road_code__7b37a810.html">get_road_start_edge(_road_code text, _edge_ids integer[])</a></td>
+                                        <td>FUNCTION</td>
+                                        <td>sql</td>
+                                        <td>false</td>
+                                        <td>integer</td>
+                                        <td>INVOKER</td>
+                                        <td><p>Find, among the given edges of the road, the edge starting at the first marker of the road (less than 50 cm away).</p>
+<p>It is used to choose where a closed ring starts: this edge has no previous edge.</p>
+<p>It returns the id of the edge, or NULL if none of the given edges starts at the first marker.</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/check_graph_parallel_edges__roa_c2e73d11.html">check_graph_parallel_edges(_road_codes text[], _options jsonb)</a></td>
@@ -517,6 +542,25 @@
                                         <td><p>Check G08 run by the function check_graph: find the edges of the same road running parallel to each other, for example the two carriageways of a road using the same road code.</p>
 <p>An issue is returned for each pair of edges of the same road, not connected by a node, which run along each other less than the option tolerance from each other (30 m by default), along at least the option min_length (10 m by default). The edges which only approach each other, for example on both sides of a roundabout, are ignored. The roundabouts are ignored. The details give the distance between the edges and the length along which they are parallel. The line of the issue shows the parallel parts of the edges.</p>
 <p>The issue must be fixed manually, for example by giving another road code to one of the carriageways.</p></td>
+                                    </tr>
+                                    <tr>
+                                        <td><a href="routines/get_road_linear_objects__road_c_2aee7081.html">get_road_linear_objects(_road_code text)</a></td>
+                                        <td>FUNCTION</td>
+                                        <td>sql</td>
+                                        <td>false</td>
+                                        <td>TABLE(road_code text, simple_linestring geometry, closing_multilinestring geometry, edges_multilinestring geometry, marker_locations jsonb, edge_orders jsonb, edge_locations jsonb)</td>
+                                        <td>INVOKER</td>
+                                        <td><p>Calculate the geometries of the given road used by the linear referencing tools, and the locations of its markers and edges:</p>
+<ul>
+<li>the simple linestring (no gaps) made by merging all edges linestrings after connecting edges,</li>
+<li>the multilinestring made by collecting all connectors between end and start points, which will help to remove them from linestrings to create the definitive geometry (with gaps),</li>
+<li>the multilinestring of the edges,</li>
+<li>the location of each marker along the simple linestring,</li>
+<li>the order of the edges,</li>
+<li>the start and end locations of each edge along the simple linestring.</li>
+</ul>
+<p>The locations are fractions of the length of the simple linestring.</p>
+<p>It returns one row, or no row if the road has no edge or no marker.</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/after_marker_insert_or_update_o_60c9d02a.html">after_marker_insert_or_update_or_delete()</a></td>
@@ -610,15 +654,6 @@
 <p>It only works in the editing schema, with road_graph_editing.refresh_graph_issues. It returns the number of issues found.</p></td>
                                     </tr>
                                     <tr>
-                                        <td><a href="routines/split_edge_by_node_edge_record__d434b826.html">split_edge_by_node(edge_record record, node_record record, minimum_distance_from_linestring real, maximum_distance_from_start_end_points real)</a></td>
-                                        <td>FUNCTION</td>
-                                        <td>plpgsql</td>
-                                        <td>false</td>
-                                        <td>integer</td>
-                                        <td>INVOKER</td>
-                                        <td><p>Split an edge by a node. The node must be close enough to the edge and not too close from the edge start or end point. The function returns the id of the new created edge or null if the edge has not been split.</p></td>
-                                    </tr>
-                                    <tr>
                                         <td><a href="routines/get_upper_roundabout_node_to_de_f8905d65.html">get_upper_roundabout_node_to_delete(_road_code text)</a></td>
                                         <td>FUNCTION</td>
                                         <td>plpgsql</td>
@@ -626,6 +661,15 @@
                                         <td>integer</td>
                                         <td>INVOKER</td>
                                         <td><p>Get the roundabout node at the top of the circle. It only exists because QGIS creates a circle with a point at the top. We need to delete this node and merge edges around it. This function does nothing if no node is found at the exact top position of the circle.</p></td>
+                                    </tr>
+                                    <tr>
+                                        <td><a href="routines/split_edge_by_node_edge_record__d434b826.html">split_edge_by_node(edge_record record, node_record record, minimum_distance_from_linestring real, maximum_distance_from_start_end_points real)</a></td>
+                                        <td>FUNCTION</td>
+                                        <td>plpgsql</td>
+                                        <td>false</td>
+                                        <td>integer</td>
+                                        <td>INVOKER</td>
+                                        <td><p>Split an edge by a node. The node must be close enough to the edge and not too close from the edge start or end point. The function returns the id of the new created edge or null if the edge has not been split.</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/aa_before_geometry_insert_or_up_4c6d4a8c.html">aa_before_geometry_insert_or_update()</a></td>
@@ -645,6 +689,7 @@
                                         <td>INVOKER</td>
                                         <td><p>Check G06 run by the function check_graph: find the edges whose previous or next edge contradicts the geometry.</p>
 <p>The previous and next edges (fields previous_edge_id and next_edge_id) give the order of the edges of the road, used to calculate the references. The next edge of an edge is wrong when it does not start at the end node of the edge, whereas another edge of the road starts there, or when it is connected to another edge, or to the edge in the opposite direction. The previous edge is checked the same way. The roundabouts are ignored.</p>
+<p>A road can end on itself: the last edge of the road ends at a node of the road (loop), or at its start (closed ring). This last edge has no next edge, and the first edge of the loop follows the edge before the loop. A road starting on itself is checked the same way: its first edge has no previous edge. A closed ring starts at the edge starting at the first marker of the road, which has no previous edge.</p>
 <p>When the road is interrupted, for example by a roundabout, the last edge before the gap is linked to the first edge of the piece of road after it:</p>
 <ul>
 <li>a wrong link across the gap is replaced by a link to the first edge of the piece of the linked edge,</li>
@@ -723,6 +768,16 @@
 <p>It returns a JSON object with the keys status (success, skipped if the links are consistent with the geometry, or error) and message.</p></td>
                                     </tr>
                                     <tr>
+                                        <td><a href="routines/get_reference_from_point__point_45376058.html">get_reference_from_point(_point geometry, _road_code text DEFAULT NULL::text, _use_cache boolean DEFAULT false, _edge_id integer DEFAULT NULL::integer, _last_passage boolean DEFAULT false)</a></td>
+                                        <td>FUNCTION</td>
+                                        <td>plpgsql</td>
+                                        <td>false</td>
+                                        <td>jsonb</td>
+                                        <td>INVOKER</td>
+                                        <td><p>Calculate the references for the given point. The second parameter _road_code allows to narrow the search to the specified road. Since this method is heavily used and the calculation is costly, we can pass a third parameter _use_cache which allows to use a pre-generated cache (to be build before using this function).</p>
+<p>When the road passes several times at the closest distance from the point, for example at the node where a road ends on itself, the first passage is used. With a road code, the parameter _edge_id gives the edge of the road on which the point must be located, and _last_passage allows to use the last passage on this edge, for example for the end of an edge ending on its start node.</p></td>
+                                    </tr>
+                                    <tr>
                                         <td><a href="routines/create_queries_from_editing_ses_6aa2bef3.html">create_queries_from_editing_session(_editing_session_id integer)</a></td>
                                         <td>FUNCTION</td>
                                         <td>plpgsql</td>
@@ -775,17 +830,6 @@
 <p>For a line, the start and end references follow the road direction (start before end), even if the line is digitized in the opposite direction of the road. The offset and the side of a line are calculated at its middle.</p></td>
                                     </tr>
                                     <tr>
-                                        <td><a href="routines/fix_graph_mark_as_bridge__param_9395eed3.html">fix_graph_mark_as_bridge(_params jsonb)</a></td>
-                                        <td>FUNCTION</td>
-                                        <td>plpgsql</td>
-                                        <td>false</td>
-                                        <td>jsonb</td>
-                                        <td>INVOKER</td>
-                                        <td><p>Action mark_as_bridge run by the function fix_graph_issue, to fix the issues of the check G01 when the edges must not be connected, for example on a bridge or in a tunnel.</p>
-<p>It sets the field no_intersection_cutting to True for the edges passing by the crossing point: the given edge if the parameter _params contains edge_id, or else all the edges of edge_ids: {&ldquo;point&rdquo;: &ldquo;SRID=2154;POINT(x y)&rdquo;, &ldquo;edge_ids&rdquo;: [12, 34], &ldquo;edge_id&rdquo;: 12}.</p>
-<p>It returns a JSON object with the keys status (success, or skipped if the edges are already marked) and message.</p></td>
-                                    </tr>
-                                    <tr>
                                         <td><a href="routines/check_graph_reversed_edges__roa_ca9b3f0c.html">check_graph_reversed_edges(_road_codes text[], _options jsonb)</a></td>
                                         <td>FUNCTION</td>
                                         <td>plpgsql</td>
@@ -795,6 +839,17 @@
                                         <td><p>Check G05 run by the function check_graph: find the edges in the opposite direction of their road.</p>
 <p>The edges of a road are grouped in sequences: two edges follow each other at a node where there are only these two edges of the road. The direction of each sequence is given by the order of the markers of the road located along it (less than the option marker_tolerance from it, 10 m by default), or else by the direction of most of the length of its edges. The markers of the roundabouts are not used. The direction of the edges is given by their geometry, not by their start and end nodes.</p>
 <p>An issue is returned for each group of consecutive edges in the opposite direction of their sequence. The details give the reason (markers or neighbours), the number of edges and their length, and the number of consecutive markers in the direction of the road and in the opposite direction. The issue can be fixed with the action reverse_edges, which reverses the geometry of the edges.</p></td>
+                                    </tr>
+                                    <tr>
+                                        <td><a href="routines/fix_graph_mark_as_bridge__param_9395eed3.html">fix_graph_mark_as_bridge(_params jsonb)</a></td>
+                                        <td>FUNCTION</td>
+                                        <td>plpgsql</td>
+                                        <td>false</td>
+                                        <td>jsonb</td>
+                                        <td>INVOKER</td>
+                                        <td><p>Action mark_as_bridge run by the function fix_graph_issue, to fix the issues of the check G01 when the edges must not be connected, for example on a bridge or in a tunnel.</p>
+<p>It sets the field no_intersection_cutting to True for the edges passing by the crossing point: the given edge if the parameter _params contains edge_id, or else all the edges of edge_ids: {&ldquo;point&rdquo;: &ldquo;SRID=2154;POINT(x y)&rdquo;, &ldquo;edge_ids&rdquo;: [12, 34], &ldquo;edge_id&rdquo;: 12}.</p>
+<p>It returns a JSON object with the keys status (success, or skipped if the edges are already marked) and message.</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/check_graph_t_junction_gaps__ro_4f339a80.html">check_graph_t_junction_gaps(_road_codes text[], _options jsonb)</a></td>
@@ -836,6 +891,17 @@
 <p>The issues must be fixed in an editing session: the function only works in the editing schema, with road_graph_editing.fix_graph_issue. It runs the function named fix_graph_ followed by the action name.</p>
 <p>The issue may have been fixed by a previous action, for example when several issues concern the same edges: the action then does nothing and returns the status skipped. If the action fails, its changes are cancelled and the status error is returned with the error message.</p>
 <p>It returns a JSON object with the keys status (success, skipped or error) and message.</p></td>
+                                    </tr>
+                                    <tr>
+                                        <td><a href="routines/locate_point_on_road_line__line_a38075bb.html">locate_point_on_road_line(_line geometry, _point geometry, _min_location double precision DEFAULT 0, _max_location double precision DEFAULT 1, _last_passage boolean DEFAULT false)</a></td>
+                                        <td>FUNCTION</td>
+                                        <td>plpgsql</td>
+                                        <td>true</td>
+                                        <td>double precision</td>
+                                        <td>INVOKER</td>
+                                        <td><p>Locate a point along a part of a linestring, between the two given locations (fractions of its length).</p>
+<p>When the line passes several times at the closest distance from the point, for example at the node where a road ends on itself, the first passage in the given part is used, or the last one if _last_passage is True. When the line passes only once (with a tolerance of 1 cm), the location of the point along the whole line is used, even if it is not in the given part.</p>
+<p>It returns the location of the point, as a fraction of the length of the whole linestring.</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/get_road_sections_from_snapped__88ce53ba.html">get_road_sections_from_snapped_line(_line geometry, _tolerance real DEFAULT 1)</a></td>
@@ -920,7 +986,7 @@
                                         <td>false</td>
                                         <td>boolean</td>
                                         <td>INVOKER</td>
-                                        <td><p>Calculate the given road geometries used in linear referencing tools &amp; the road marker locations: * the simple linestring (no gaps) made by merging all edges linestrings after connecting edges * the multilinestring made by collecting all connectors between end and start points, which will help to remove them from linestrings to create the definitive geometry (with gaps) * the order of the edges, used by get_reference_from_point to avoid calculating it again for each point</p>
+                                        <td><p>Calculate the given road geometries used in linear referencing tools &amp; the road marker locations (see get_road_linear_objects): * the simple linestring (no gaps) made by merging all edges linestrings after connecting edges * the multilinestring made by collecting all connectors between end and start points, which will help to remove them from linestrings to create the definitive geometry (with gaps) * the order of the edges, used by get_reference_from_point to avoid calculating it again for each point * the start and end locations of the edges along the simple linestring</p>
 <p>Cached data is stored in the temporary table road_cache, with one row per road, living only until COMMIT. Each call replaces the row of the given road: the cache of a road must be built again after any modification of its edges or markers in the same transaction, before using it. The functions using the cache fall back to the calculation without cache if the road is not in the cache.</p></td>
                                     </tr>
                                     <tr>
