@@ -88,16 +88,41 @@ The fields depend on the geometry type of the layer:
 * **Line layer**: road, start marker and abscissa (*PR début*, *Abscisse début*),
   end marker and abscissa (*PR fin*, *Abscisse fin*), offset and side.
 
-If the editing form has a field named `road_code`, its value is copied
-into the **Route** field. If it has the fields `offset` and `side`, for example when an existing feature
-is edited, their values are copied into the offset and side fields: the geometry keeps the offset of the data.
+#### References of the edited feature
+
+When an **existing feature** is edited, the fields are filled with its references,
+so that a geometry created again keeps the road and the offset of the data:
+
+* the **road**, the **offset** and the **side** come from the fields `road_code`, `offset` and `side`
+  of the editing form, if they exist and are not empty,
+* otherwise, they are read from the geometry of the feature: at the point, or at the **middle of the line**.
+  The start of a line is often on an intersection, unlike its middle,
+* the **markers** and **abscissas** are always read from the geometry: at the point,
+  or at the start and end of the line, on the road of the feature, in the direction of the road.
+
+These values are only set when the form is opened, and again with the button **Reset**:
+the values changed by the user, or read from a modified geometry, are not replaced.
+
+#### Road code of the editing form
+
+When the user chooses another road in the **Route** field, or creates the geometry,
+the road is copied into the field `road_code` of the editing form, if it exists.
+It is saved with the feature only if this field is **editable**, or **hidden** with the widget *Hidden* of QGIS.
+Lizmap does not save a read-only field: a field not editable in QGIS, or a field missing
+in the drag and drop form.
+
+!!! tip
+    To save the road chosen by the user without displaying the field, use the widget *Hidden*
+    for the field `road_code` in the QGIS project. With a read-only field, the database
+    replaces the road code by the closest road only when the geometry
+    [moves away from its road](../user-guide/managed-objects.md#automatic-calculation-of-the-references).
 
 #### Buttons
 
 | Button | Action |
 |--------|--------|
 | **Create** | Computes the geometry from the references and replaces the geometry of the edited feature. For a point layer, the module runs `get_road_point_from_reference`. For a line layer, it runs `get_road_substring_from_references`. If the start references are after the end references, the module swaps them. |
-| **Reset** | Deletes the drawn geometry and resets the reference fields. |
+| **Reset** | Deletes the drawn geometry, and sets again the references of the edited feature and its road code. |
 | **Edge**, start row | Sets the start references to the start of the edge located at the start references. |
 | **Road**, start row | Sets the start references to the start of the road. |
 | **Edge**, end row | Sets the end references to the end of the edge located at the end references. |
@@ -240,7 +265,8 @@ the module does not load the tools, and writes the reason in the Lizmap admin lo
 
 `vertex_number` tells the module where to put the result:
 `-1` for the panel, `0` for the start point and `1` for the end point
-of the edited geometry.
+of the edited geometry. The values `-2` to `-4` are used to read the references
+of the edited feature when the form is opened.
 
 ### 4. Configure the module
 
