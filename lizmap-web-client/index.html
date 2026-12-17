@@ -1250,6 +1250,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="1. Install the module">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#upgrade-the-module" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrade the module
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -1264,21 +1281,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#3-create-the-database-functions-and-the-actions-file" class="md-nav__link">
+  <a href="#3-configure-the-module" class="md-nav__link">
     <span class="md-ellipsis">
       
-        3. Create the database functions and the actions file
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#4-configure-the-module" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        4. Configure the module
+        3. Configure the module
       
     </span>
   </a>
@@ -1624,6 +1630,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="1. Install the module">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#upgrade-the-module" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrade the module
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -1638,21 +1661,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#3-create-the-database-functions-and-the-actions-file" class="md-nav__link">
+  <a href="#3-configure-the-module" class="md-nav__link">
     <span class="md-ellipsis">
       
-        3. Create the database functions and the actions file
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#4-configure-the-module" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        4. Configure the module
+        3. Configure the module
       
     </span>
   </a>
@@ -1733,12 +1745,11 @@
 The Lizmap module <a href="https://github.com/3liz/lizmap-roadnetwork-module">lizmap-roadnetwork-module</a>
 adds tools to the web map so that users can work with <strong>linear references</strong>
 (road, marker, abscissa, offset and side) directly in the browser.</p>
-<p>These tools rely on <a href="https://docs.lizmap.com/current/en/publish/configuration/action_popup.html">Lizmap actions</a>:
-each tool calls a named action, which runs the PostgreSQL function <code>lizmap_get_data(json)</code>.
-This function calls the <code>road_graph</code> functions of the plugin
-and returns the result as GeoJSON.</p>
+<p>The module runs its own queries, with the <code>road_graph</code> functions of the plugin: no Lizmap action
+and no other database function are needed.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
+<p>This page describes the version 0.2 of the module. To upgrade from a version 0.1, see <a href="#upgrade-the-module">Upgrade the module</a>.</p>
 <p>The user interface is displayed in the language of Lizmap: English or French, see <a href="#translations">Translations</a>.
 This page gives the labels of the French interface, with the English text.</p>
 </div>
@@ -1749,29 +1760,24 @@ This page gives the labels of the French interface, with the English text.</p>
 <tr>
 <th>Tool</th>
 <th>Where</th>
-<th>Lizmap actions used</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><a href="#road-network-panel">Road network panel</a></td>
 <td>Mini-dock <em>Graphe routier</em></td>
-<td><code>get_references_from_point</code>, <code>get_road_point_from_reference</code></td>
 </tr>
 <tr>
 <td><a href="#create-a-geometry-from-references">Create a geometry from references</a></td>
 <td>Editing form</td>
-<td><code>get_references_from_point</code>, <code>get_road_point_from_reference</code>, <code>get_road_substring_from_references</code>, <code>get_edge_start_or_end_tip_from_references</code></td>
 </tr>
 <tr>
 <td><a href="#split-a-line-at-a-point">Split a line</a></td>
 <td>Feature popup</td>
-<td><code>split_line_by_point</code></td>
 </tr>
 <tr>
 <td><a href="#merge-two-lines">Merge two lines</a></td>
 <td>Feature popup</td>
-<td><code>merge_selected_lines</code></td>
 </tr>
 </tbody>
 </table>
@@ -1815,8 +1821,7 @@ It opens when the map loads.</p>
 </tbody>
 </table>
 <h4 id="get-the-references-of-a-point">Get the references of a point<a class="headerlink" href="#get-the-references-of-a-point" title="Permanent link">#</a></h4>
-<p>When the panel is open, <strong>click on the map</strong>. The module runs the action
-<code>get_references_from_point</code> with the clicked point. The returned references
+<p>When the panel is open, <strong>click on the map</strong>. The references of the clicked point
 fill the form, and the point is displayed on the map.</p>
 <h4 id="show-the-references-when-hovering-the-map">Show the references when hovering the map<a class="headerlink" href="#show-the-references-when-hovering-the-map" title="Permanent link">#</a></h4>
 <p>Check <strong>Activer le calcul au survol</strong> (<em>Enable calculation on hover</em>).
@@ -1832,8 +1837,7 @@ The values in the form are updated too.</p>
 <p>This option is not available while the editing form is open.</p>
 <h4 id="center-the-map-on-references">Center the map on references<a class="headerlink" href="#center-the-map-on-references" title="Permanent link">#</a></h4>
 <p>Type a road, a marker, an abscissa, an offset and a side in the form,
-then click <strong>Centrer</strong> (<em>Center</em>). The module runs the action
-<code>get_road_point_from_reference</code> and zooms on the returned point, at the scale of the map
+then click <strong>Centrer</strong> (<em>Center</em>). The map zooms on the corresponding point, at the scale
 closest to 1:2,500 (project variable <code>road_network_zoom_scale</code>).</p>
 <div class="admonition tip">
 <p class="admonition-title">Tip</p>
@@ -1889,7 +1893,7 @@ replaces the road code by the closest road only when the geometry
 <tbody>
 <tr>
 <td><strong>Create</strong></td>
-<td>Computes the geometry from the references and replaces the geometry of the edited feature. For a point layer, the module runs <code>get_road_point_from_reference</code>. For a line layer, it runs <code>get_road_substring_from_references</code>. If the start references are after the end references, the module swaps them.</td>
+<td>Computes the geometry from the references and replaces the geometry of the edited feature. If the start references are after the end references, the module swaps them.</td>
 </tr>
 <tr>
 <td><strong>Reset</strong></td>
@@ -1914,54 +1918,51 @@ replaces the road code by the closest road only when the geometry
 </tbody>
 </table>
 <p>The <strong>Tronçon</strong> and <strong>Route</strong> buttons are only available for line layers.
-They run the action <code>get_edge_start_or_end_tip_from_references</code>.
 After that, the line geometry is computed again.</p>
 <h4 id="snap-a-drawn-geometry-to-the-road">Snap a drawn geometry to the road<a class="headerlink" href="#snap-a-drawn-geometry-to-the-road" title="Permanent link">#</a></h4>
 <p>When the user draws or modifies the geometry with the Lizmap drawing tools,
 the module:</p>
 <ol>
-<li>runs <code>get_references_from_point</code> for the point, or for the first and last
-   vertices of the line,</li>
-<li>fills the reference fields with the returned values,</li>
+<li>reads the references of the point, or of the first and last vertices of the line,</li>
+<li>fills the reference fields with these values,</li>
 <li>replaces the drawn geometry with the geometry computed from these references.</li>
 </ol>
 <p>As a result, the geometry always follows the road. If the road field has a value,
 only this road is used to find the references.</p>
-<p>If no reference is found after 2 seconds, a message tells the user that the
+<p>If no reference is found, a message tells the user that the
 geometry could not be created. The most common cause is a point more than
 50 m away from the road.</p>
 <p>When the feature is saved, the <strong>Graphe routier</strong> panel opens again.</p>
 <h3 id="split-a-line-at-a-point">Split a line at a point<a class="headerlink" href="#split-a-line-at-a-point" title="Permanent link">#</a></h3>
 <p>This tool adds a button to the popup of the features of a line layer.
 It splits a line in two features at a point.</p>
-<p>The button is only displayed if the user can <strong>modify the geometry</strong> and
+<p>The tool is available for the line layers of the <a href="../user-guide/managed-objects/">managed objects</a>:
+their table must be in the managed objects layer.
+The button is only displayed if the user can <strong>modify the geometry</strong> and
 <strong>create features</strong> in this layer, in the Lizmap editing configuration.
 These rights can be changed with the project variable <code>road_network_split_rights</code>
-(see <a href="#4-configure-the-module">Configure the module</a>).</p>
+(see <a href="#3-configure-the-module">Configure the module</a>).</p>
 <ol>
 <li>Open the <strong>Graphe routier</strong> panel and click on the line where it must be split.
    A red point is displayed on the map.</li>
-<li>In the popup of the line, click the button. Its label is the <code>title</code>
-   of the <code>split_line_by_point</code> action.</li>
+<li>In the popup of the line, click <strong>Split the line at the red point</strong>.</li>
 <li>Confirm the operation.</li>
 </ol>
-<p>The module sends the red point to the action <code>split_line_by_point</code>.
-The database function <code>road_graph.split_table_linestring_feature_by_point</code>
+<p>The database function <code>road_graph.split_table_linestring_feature_by_point</code>
 splits the line, and the layer is refreshed.</p>
 <p>The two lines follow the <strong>direction of the road</strong>, even if the line was drawn
 in the opposite direction: the original feature keeps the first part,
 and the new feature gets the second part. Their start and end references
 are calculated in the direction of the road.</p>
-<p>The default popup button of this action is hidden, because it does not send
-the clicked point.</p>
 <h3 id="merge-two-lines">Merge two lines<a class="headerlink" href="#merge-two-lines" title="Permanent link">#</a></h3>
 <p>This tool adds a button to the popup of the features of a line layer.
 It merges two features of the same layer into one feature.</p>
-<p>The button is only displayed if the user can <strong>modify the geometry</strong> and
+<p>Like the split, the tool is available for the line layers of the managed objects.
+The button is only displayed if the user can <strong>modify the geometry</strong> and
 <strong>create features</strong> in this layer, in the Lizmap editing configuration.
 The right to delete features is not required by default, even if the second feature is deleted.
 These rights can be changed with the project variable <code>road_network_merge_rights</code>
-(see <a href="#4-configure-the-module">Configure the module</a>).</p>
+(see <a href="#3-configure-the-module">Configure the module</a>).</p>
 <ol>
 <li>In the popup of the first line, click <strong>Choose this feature to merge</strong>. The button label becomes
    <strong>Feature chosen to merge</strong>.
@@ -1970,14 +1971,18 @@ These rights can be changed with the project variable <code>road_network_merge_r
    <strong>Merge with the chosen feature</strong>.</li>
 <li>Confirm the operation.</li>
 </ol>
-<p>The module runs the action <code>merge_selected_lines</code> with the IDs of the two features.
-The database function <code>road_graph.merge_table_linestring_features</code> merges them
+<p>The database function <code>road_graph.merge_table_linestring_features</code> merges them
 and the layer is refreshed. The popup then shows only the merged feature.</p>
 <p>The merged feature is the <strong>feature chosen first</strong>: it keeps its field values,
 and the second feature is deleted. Its references are calculated from the merged line,
 in the direction of the road.</p>
 <p>Once a first feature is chosen, the merge button is only displayed for features
 of the same layer.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>The server checks the rights again before a split or a merge. The lines excluded
+by the filters of the layer for the user, by login or by polygon, cannot be split or merged.</p>
+</div>
 <h2 id="installation">Installation<a class="headerlink" href="#installation" title="Permanent link">#</a></h2>
 <h3 id="1-install-the-module">1. Install the module<a class="headerlink" href="#1-install-the-module" title="Permanent link">#</a></h3>
 <p>Install the module <a href="https://github.com/3liz/lizmap-roadnetwork-module">lizmap-roadnetwork-module</a>
@@ -2004,89 +2009,43 @@ without any message.</p>
 <p>The installation creates the group of users <strong>Road network Lizmap</strong>, with the right
 <strong>Use the road network tools in the map</strong>. In the Lizmap administration, add the users to this group,
 or give this right to other groups: the tools are only loaded for the users with this right.</p>
+<h4 id="upgrade-the-module">Upgrade the module<a class="headerlink" href="#upgrade-the-module" title="Permanent link">#</a></h4>
+<p>With Composer, give the new version: Composer does not go from a version 0.1 to a version 0.2 with <code>composer update</code>.</p>
+<div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1</span></pre></div></td><td class="code"><div><pre><span></span><code>composer<span class="w"> </span>require<span class="w"> </span>--working-dir<span class="o">=</span>lizmap/my-packages<span class="w"> </span><span class="s2">&quot;lizmap/lizmap-roadnetwork-module:^0.2&quot;</span>
+</code></pre></div></td></tr></table></div>
+<p>Without Composer, replace the folder <code>lizmap/lizmap-modules/roadnetwork</code> by the one of the new version.</p>
+<p>Then run the installer and empty the cache, from the folder of Lizmap Web Client:</p>
+<div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1</span>
+<span class="normal">2</span>
+<span class="normal">3</span></pre></div></td><td class="code"><div><pre><span></span><code>php<span class="w"> </span>lizmap/install/installer.php
+./lizmap/install/clean_vartmp.sh
+./lizmap/install/set_rights.sh
+</code></pre></div></td></tr></table></div>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>The map pages may return an error until the installer is run and the cache is empty.</p>
+</div>
+<p>With the Docker image of Lizmap Web Client, restart the container: it runs these commands.</p>
+<p>After the upgrade from a version 0.1:</p>
+<ul>
+<li>remove the actions of the plugin from the file <code>.qgs.action</code> of the projects, or delete the file if it has no other action:
+  <code>get_references_from_point</code>, <code>get_road_point_from_reference</code>, <code>get_road_substring_from_references</code>,
+  <code>get_edge_start_or_end_tip_from_references</code>, <code>split_line_by_point</code> and <code>merge_selected_lines</code>,</li>
+<li>delete the functions <code>lizmap_get_data</code> and <code>query_to_geojson</code> from the database, only if no other Lizmap action uses them,</li>
+<li>check that the tables of the lines to split and merge are in the
+  <a href="../user-guide/managed-objects/#the-managed-objects-layer">managed objects layer</a>.</li>
+</ul>
 <h3 id="2-publish-the-layers">2. Publish the layers<a class="headerlink" href="#2-publish-the-layers" title="Permanent link">#</a></h3>
 <p>In the QGIS project:</p>
 <ul>
-<li>add the <code>road_graph.edges</code> layer. The actions about references use this layer.</li>
+<li>add the <code>road_graph.edges</code> layer. The module runs its queries in the database of this layer.</li>
 <li>add the <code>road_graph.roads</code> layer and publish it as <strong>WFS</strong>
   (<em>Project properties</em> &gt; <em>QGIS Server</em> &gt; <em>WFS capabilities</em>).
   The module uses it to fill the list of roads. The layer must have
   the fields <code>id</code>, <code>road_code</code> and a field to sort the roads, <code>road_order</code> by default.</li>
-<li>for the split and merge tools, add the line layers that the users can edit.</li>
+<li>for the split and merge tools, add the line layers of the managed objects that the users can edit.</li>
 </ul>
-<h3 id="3-create-the-database-functions-and-the-actions-file">3. Create the database functions and the actions file<a class="headerlink" href="#3-create-the-database-functions-and-the-actions-file" title="Permanent link">#</a></h3>
-<p>Create the functions <code>public.lizmap_get_data(json)</code> and <code>public.query_to_geojson(text)</code>
-in the database. The file <a href="../media/lizmap_get_data_example.sql">lizmap_get_data_example.sql</a>
-creates both of them, with all the actions.</p>
-<p>The function uses the projection <code>EPSG:2154</code>. Change it if your data uses
-another projection.</p>
-<p>Create a file named after the QGIS project, with the extension <code>.action</code>.
-For example, for <code>road_network.qgs</code>, create <code>road_network.qgs.action</code>
-in the same folder.</p>
-<p>The file <a href="../media/lizmap_action_file_example.json">lizmap_action_file_example.json</a>
-gives a complete example. Update it:</p>
-<ul>
-<li>replace <code>edges_7df8a321_25e8_4a67_9bf8_796e4782e147</code> with the ID of your <code>edges</code> layer,</li>
-<li>replace <code>LINE_LAYER_ID</code> with the IDs of the line layers for the split and merge tools,
-  in <code>layers</code> and in <code>callbacks</code>. Without such a layer, remove the actions <code>split_line_by_point</code>
-  and <code>merge_selected_lines</code>: they are optional.</li>
-</ul>
-<p>The action names must not change, because the module uses them.
-The four actions of the <code>edges</code> layer are required: without them, or without the database functions,
-the module does not load the tools, and writes the reason in the Lizmap admin log.</p>
-<table>
-<thead>
-<tr>
-<th>Action</th>
-<th>Scope</th>
-<th>Options</th>
-<th>Returned feature</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>get_references_from_point</code></td>
-<td><code>layer</code></td>
-<td><code>road_code</code>, <code>vertex_number</code></td>
-<td>Point with <code>road_code</code>, <code>marker_code</code>, <code>abscissa</code>, <code>cumulative</code>, <code>offset</code>, <code>side</code>, <code>vertex_number</code></td>
-</tr>
-<tr>
-<td><code>get_road_point_from_reference</code></td>
-<td><code>layer</code></td>
-<td><code>road_code</code>, <code>marker_code</code>, <code>abscissa</code>, <code>offset</code>, <code>side</code></td>
-<td>Point with the references</td>
-</tr>
-<tr>
-<td><code>get_road_substring_from_references</code></td>
-<td><code>layer</code></td>
-<td><code>road_code</code>, <code>start_marker_code</code>, <code>start_abscissa</code>, <code>end_marker_code</code>, <code>end_abscissa</code>, <code>offset</code>, <code>side</code></td>
-<td>Multilinestring with the start and end references</td>
-</tr>
-<tr>
-<td><code>get_edge_start_or_end_tip_from_references</code></td>
-<td><code>layer</code></td>
-<td><code>road_code</code>, <code>marker_code</code>, <code>abscissa</code>, <code>start_or_end</code> (<code>start</code> or <code>end</code>), <code>tip_type</code> (<code>edge</code> or <code>road</code>)</td>
-<td>Point with <code>marker_code</code>, <code>abscissa</code>, <code>start_or_end</code></td>
-</tr>
-<tr>
-<td><code>split_line_by_point</code></td>
-<td><code>feature</code></td>
-<td>none (the clicked point is sent as WKT)</td>
-<td>The clicked point, <code>message</code> and <code>message_detail</code></td>
-</tr>
-<tr>
-<td><code>merge_selected_lines</code></td>
-<td><code>layer</code></td>
-<td><code>feature_id_a</code>, <code>feature_id_b</code></td>
-<td><code>message</code> and <code>message_detail</code>, no geometry</td>
-</tr>
-</tbody>
-</table>
-<p><code>vertex_number</code> tells the module where to put the result:
-<code>-1</code> for the panel, <code>0</code> for the start point and <code>1</code> for the end point
-of the edited geometry. The values <code>-2</code> to <code>-4</code> are used to read the references
-of the edited feature when the form is opened.</p>
-<h3 id="4-configure-the-module">4. Configure the module<a class="headerlink" href="#4-configure-the-module" title="Permanent link">#</a></h3>
+<h3 id="3-configure-the-module">3. Configure the module<a class="headerlink" href="#3-configure-the-module" title="Permanent link">#</a></h3>
 <p>The module is configured with variables of the QGIS project (<em>Project properties</em> &gt; <em>Variables</em>).
 It is used only for the projects with the variable <code>road_network_edges_layer_id</code>.</p>
 <p>The algorithm <a href="../user-guide/processing/#configure-the-project-for-lizmap">Configure the project for Lizmap</a>
@@ -2150,7 +2109,6 @@ in the <code>media/js/</code> folder of the Lizmap repository. To use the module
 <li>create the project variables from the constants of the <code>CONFIGURATION</code> section of the script:
    <code>ROAD_EDGES_LAYER_ID</code> becomes <code>road_network_edges_layer_id</code>, <code>ROAD_MIN_SCALE</code> becomes <code>road_network_min_scale</code>, etc.
    The editing rights are separated by commas, for example <code>createFeature,modifyGeometry</code>,</li>
-<li>create the function <code>query_to_geojson</code>, if it is not in the database yet,</li>
 <li>delete the files <code>road_network.js</code>, <code>road_network.css</code> and <code>road_network.csv</code> from the <code>media/js/</code> folder:
    otherwise, the tools may be started twice.</li>
 </ol>
@@ -2169,47 +2127,14 @@ Look for the text <code>roadNetworkConfig</code> in the source of the map page: 
 <ul>
 <li>the layer of the variable <code>road_network_edges_layer_id</code> does not exist in the project,
   for example after the project has been created again with other layer IDs,</li>
-<li>the actions file <code>.qgs.action</code> is missing, or the actions of the <code>edges</code> layer are missing in it,</li>
 <li>the <code>edges</code> layer is not a PostgreSQL layer, or its database cannot be queried from Lizmap Web Client,</li>
-<li>the function <code>public.lizmap_get_data(json)</code> or <code>query_to_geojson(text)</code> is missing in the database.
-  The function <code>query_to_geojson</code> is searched without schema: it must be in the <code>search_path</code>
-  of the PostgreSQL user of Lizmap Web Client, for example in the schema <code>public</code>.</li>
+<li>functions of the plugin are missing in the schema <code>road_graph</code> of this database:
+  <a href="../user-guide/processing/#upgrade-database-structure">upgrade the database structure</a>.</li>
 </ul>
 <h2 id="translations">Translations<a class="headerlink" href="#translations" title="Permanent link">#</a></h2>
 <p>The texts of the tools are in the module, in English and in French, and they are displayed
 in the language of the user interface of Lizmap.</p>
-<p>The module also translates, from their English text:</p>
-<ul>
-<li>the <code>title</code> and <code>confirm</code> properties of the actions, in the <code>.qgs.action</code> file,</li>
-<li>the messages returned by the <code>lizmap_get_data</code> function, in the <code>message</code> field.
-  Lizmap displays them at the top of the map, and the module replaces them
-  by their translation.</li>
-</ul>
-<p>A message can contain a variable part, for example the detail of an error
-returned by the database. In this case, the <code>lizmap_get_data</code> function must also return
-this variable part in a <code>message_detail</code> field, and the message must end with it:</p>
-<table>
-<thead>
-<tr>
-<th>Field</th>
-<th>Value</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>message</code></td>
-<td><code>An error occurred while splitting the line: The point is not close enough to the feature (distance 12 &gt; 5m)</code></td>
-</tr>
-<tr>
-<td><code>message_detail</code></td>
-<td><code>The point is not close enough to the feature (distance 12 &gt; 5m)</code></td>
-</tr>
-</tbody>
-</table>
-<p>The message is translated with the variable part replaced by the <code>{detail}</code> placeholder,
-for example <code>An error occurred while splitting the line: {detail}</code>. The variable part itself is not translated.</p>
-<p>If you change a text in the <code>.qgs.action</code> file or in the <code>lizmap_get_data</code> function,
-it is displayed without translation.</p>
+<p>The detail of an error returned by the database, for example when a line cannot be split, is not translated.</p>
 <h2 id="limitations">Limitations<a class="headerlink" href="#limitations" title="Permanent link">#</a></h2>
 <ul>
 <li>The module supports Lizmap Web Client 3.9 and 3.10.</li>
