@@ -4607,12 +4607,18 @@ BEGIN
     ;
 
     -- Delete the production nodes without edge located exactly at the same place as a node of the editing session.
-    -- They have not been copied into the editing session, since only the nodes of the edges are copied,
-    -- and the node of the editing session could not be inserted (unique geometry)
+    -- They have not been copied into the editing session, for example if they have been created since,
+    -- and the node of the editing session could not be inserted (unique geometry).
+    -- The copied nodes are kept: they can have been moved and linked to an edge in the editing session
     DELETE FROM "road_graph".nodes AS t
     USING road_graph_editing.nodes AS s
     WHERE t.geom = s.geom
     AND t.id != s.id
+    AND NOT EXISTS (
+        SELECT 1
+        FROM road_graph_editing.nodes AS c
+        WHERE c.id = t.id
+    )
     AND NOT EXISTS (
         SELECT 1
         FROM "road_graph".edges AS e
@@ -4823,3 +4829,229 @@ COMMENT ON FUNCTION road_graph.get_road_point_from_reference(_road_code text, _m
 The offset is applied perpendicularly to the road. If the abscissa is above the length of the road
 after the marker, the end of the road is used.
 ';
+
+
+-- Copy the nodes without edge into the editing session, so that they can be deleted
+
+-- copy_data_to_editing_session(integer)
+CREATE OR REPLACE FUNCTION road_graph.copy_data_to_editing_session(_editing_session_id integer) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+    editing_session_record record;
+    _set_config text;
+BEGIN
+    -- Get editing session record
+    SELECT INTO editing_session_record
+    *
+    FROM road_graph.editing_sessions
+    WHERE id = _editing_session_id
+    ;
+    IF editing_session_record.id IS NULL THEN
+        RAISE EXCEPTION 'There is no editing session in the database with given id % !', _editing_session_id;
+    END IF;
+
+    IF editing_session_record.status != 'created' THEN
+        RAISE EXCEPTION 'The given id % does not correspond to editing session with status ''created'' !', _editing_session_id;
+    END IF;
+
+    -- Disable triggers
+    SELECT set_config('road.graph.disable.trigger', '1'::text, true)
+    INTO _set_config;
+
+    -- Truncate tables
+    TRUNCATE road_graph_editing.roads CASCADE;
+    TRUNCATE road_graph_editing.markers CASCADE;
+    TRUNCATE road_graph_editing.edges CASCADE;
+    TRUNCATE road_graph_editing.nodes CASCADE;
+    TRUNCATE road_graph_editing.editing_sessions CASCADE;
+    TRUNCATE road_graph_editing.glossary_road_class CASCADE;
+    TRUNCATE road_graph_editing.graph_issues RESTART IDENTITY;
+
+    -- Re-insert glossary
+    INSERT INTO road_graph_editing.glossary_road_class
+    SELECT *
+    FROM road_graph.glossary_road_class
+    ;
+
+    -- Get roads to edit
+    WITH
+    edges_roads AS (
+        SELECT DISTINCT e.road_code
+        FROM road_graph.edges AS e
+        JOIN road_graph.editing_sessions AS s
+            ON ST_Intersects(s.geom, e.geom)
+        WHERE s.id = _editing_session_id
+    ),
+    roads AS (
+        SELECT DISTINCT r.*
+        FROM road_graph.roads AS r
+        JOIN edges_roads AS e
+            ON r.road_code = e.road_code
+    )
+    INSERT INTO road_graph_editing.roads
+    SELECT *
+    FROM roads
+    ;
+
+    -- Get nodes to edit
+    WITH
+    edges_roads AS (
+        SELECT DISTINCT e.road_code
+        FROM road_graph.edges AS e
+        JOIN road_graph.editing_sessions AS s
+            ON ST_Intersects(s.geom, e.geom)
+        WHERE s.id = _editing_session_id
+    ),
+    edges AS (
+        SELECT DISTINCT e.start_node, e.end_node
+        FROM road_graph.edges AS e
+        JOIN edges_roads AS er
+            ON e.road_code = er.road_code
+    ),
+    nodes AS (
+        SELECT DISTINCT n.*
+        FROM road_graph.nodes AS n
+        JOIN edges AS e
+            ON n.id IN (e.start_node, e.end_node)
+    )
+    INSERT INTO road_graph_editing.nodes
+    SELECT *
+    FROM nodes
+    ;
+
+    -- Get also the nodes without edge inside the polygon: they can be found and deleted
+    -- by the check G04, and used by the new edges instead of creating another node at the same place
+    INSERT INTO road_graph_editing.nodes
+    SELECT n.*
+    FROM road_graph.nodes AS n
+    JOIN road_graph.editing_sessions AS s
+        ON ST_Intersects(s.geom, n.geom)
+    WHERE s.id = _editing_session_id
+    AND NOT EXISTS (
+        SELECT 1
+        FROM road_graph.edges AS e
+        WHERE e.start_node = n.id
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM road_graph.edges AS e
+        WHERE e.end_node = n.id
+    )
+    ;
+
+    -- Get edges to edit
+    WITH
+    edges_roads AS (
+        SELECT DISTINCT e.road_code
+        FROM road_graph.edges AS e
+        JOIN road_graph.editing_sessions AS s
+            ON ST_Intersects(s.geom, e.geom)
+        WHERE s.id = _editing_session_id
+    ),
+    edges AS (
+        SELECT DISTINCT e.*
+        FROM road_graph.edges AS e
+        JOIN edges_roads AS er
+            ON e.road_code = er.road_code
+    )
+    INSERT INTO road_graph_editing.edges
+    SELECT *
+    FROM edges
+    ;
+
+    -- Get markers to edit
+    WITH
+    edges_roads AS (
+        SELECT DISTINCT e.road_code
+        FROM road_graph.edges AS e
+        JOIN road_graph.editing_sessions AS s
+            ON ST_Intersects(s.geom, e.geom)
+        WHERE s.id = _editing_session_id
+    ),
+    markers AS (
+        SELECT DISTINCT m.*
+        FROM road_graph.markers AS m
+        JOIN edges_roads AS er
+            ON m.road_code = er.road_code
+    )
+    INSERT INTO road_graph_editing.markers
+    SELECT *
+    FROM markers
+    ;
+
+    -- Replace identities by road_schema sequences to get correct ids
+    BEGIN
+        ALTER TABLE road_graph_editing.roads ALTER COLUMN id DROP IDENTITY;
+        ALTER TABLE road_graph_editing.nodes ALTER COLUMN id DROP IDENTITY;
+        ALTER TABLE road_graph_editing.markers ALTER COLUMN id DROP IDENTITY;
+        ALTER TABLE road_graph_editing.edges ALTER COLUMN id DROP IDENTITY;
+    EXCEPTION WHEN OTHERS THEN
+        RAISE NOTICE 'Cannot drop identity in road_graph_editing tables';
+    END;
+    -- roads
+    ALTER TABLE road_graph_editing.roads
+        ALTER COLUMN id SET DEFAULT nextval(pg_get_serial_sequence('road_graph.roads', 'id'));
+    -- nodes
+    ALTER TABLE road_graph_editing.nodes
+        ALTER COLUMN id SET DEFAULT nextval(pg_get_serial_sequence('road_graph.nodes', 'id'));
+    -- markers
+    ALTER TABLE road_graph_editing.markers
+        ALTER COLUMN id SET DEFAULT nextval(pg_get_serial_sequence('road_graph.markers', 'id'));
+    -- edges
+    ALTER TABLE road_graph_editing.edges
+        ALTER COLUMN id SET DEFAULT nextval(pg_get_serial_sequence('road_graph.edges', 'id'));
+
+    -- Set ids in the editing_sessions
+    UPDATE road_graph.editing_sessions
+    SET cloned_ids = jsonb_build_object(
+        'roads', (SELECT jsonb_agg(id::text) FROM road_graph_editing.roads),
+        'nodes', (SELECT jsonb_agg(id::text) FROM road_graph_editing.nodes),
+        'markers', (SELECT jsonb_agg(id::text) FROM road_graph_editing.markers),
+        'edges', (SELECT jsonb_agg(id::text) FROM road_graph_editing.edges)
+    ),
+    "status" = 'cloned'
+    WHERE id = _editing_session_id
+    ;
+
+    -- In the table road_graph_editing.editing_sessions
+    -- keep only the current editing session
+    -- This table will be used by the trigger editing_survey
+    -- to collect changes in the editing_sessions tables
+    TRUNCATE road_graph_editing.editing_sessions RESTART IDENTITY;
+    INSERT INTO road_graph_editing.editing_sessions
+    SELECT * FROM road_graph.editing_sessions
+    WHERE id = _editing_session_id
+    ;
+
+    -- Audit trigger on road_graph_editing tables
+    DROP TRIGGER IF EXISTS trg_editing_survey ON road_graph_editing.roads;
+    CREATE TRIGGER trg_editing_survey
+    AFTER INSERT OR UPDATE OR DELETE ON road_graph_editing.roads
+    FOR EACH ROW EXECUTE PROCEDURE road_graph.editing_survey();
+    DROP TRIGGER IF EXISTS trg_editing_survey ON road_graph_editing.nodes;
+    CREATE TRIGGER trg_editing_survey
+    AFTER INSERT OR UPDATE OR DELETE ON road_graph_editing.nodes
+    FOR EACH ROW EXECUTE PROCEDURE road_graph.editing_survey();
+    DROP TRIGGER IF EXISTS trg_editing_survey ON road_graph_editing.markers;
+    CREATE TRIGGER trg_editing_survey
+    AFTER INSERT OR UPDATE OR DELETE ON road_graph_editing.markers
+    FOR EACH ROW EXECUTE PROCEDURE road_graph.editing_survey();
+    DROP TRIGGER IF EXISTS trg_editing_survey ON road_graph_editing.edges;
+    CREATE TRIGGER trg_editing_survey
+    AFTER INSERT OR UPDATE OR DELETE ON road_graph_editing.edges
+    FOR EACH ROW EXECUTE PROCEDURE road_graph.editing_survey();
+
+    -- Re-enable triggers
+    SELECT set_config('road.graph.disable.trigger', '0'::text, true)
+    INTO _set_config;
+
+    RETURN True;
+END;
+$$;
+
+COMMENT ON FUNCTION road_graph.copy_data_to_editing_session(_editing_session_id integer) IS 'Copy production data from the road_graph shema to the road_graph_editing schema corresponding to the given editing session ID.
+
+The roads crossing the polygon of the editing session are copied, with all their edges, nodes and markers.
+The nodes without edge located inside the polygon are also copied.';

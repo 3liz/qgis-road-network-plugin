@@ -4329,6 +4329,26 @@ BEGIN
     FROM nodes
     ;
 
+    -- Get also the nodes without edge inside the polygon: they can be found and deleted
+    -- by the check G04, and used by the new edges instead of creating another node at the same place
+    INSERT INTO road_graph_editing.nodes
+    SELECT n.*
+    FROM road_graph.nodes AS n
+    JOIN road_graph.editing_sessions AS s
+        ON ST_Intersects(s.geom, n.geom)
+    WHERE s.id = _editing_session_id
+    AND NOT EXISTS (
+        SELECT 1
+        FROM road_graph.edges AS e
+        WHERE e.start_node = n.id
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM road_graph.edges AS e
+        WHERE e.end_node = n.id
+    )
+    ;
+
     -- Get edges to edit
     WITH
     edges_roads AS (
@@ -4441,7 +4461,10 @@ $$;
 
 
 -- FUNCTION copy_data_to_editing_session(_editing_session_id integer)
-COMMENT ON FUNCTION road_graph.copy_data_to_editing_session(_editing_session_id integer) IS 'Copy production data from the road_graph shema to the road_graph_editing schema corresponding to the given editing session ID.';
+COMMENT ON FUNCTION road_graph.copy_data_to_editing_session(_editing_session_id integer) IS 'Copy production data from the road_graph shema to the road_graph_editing schema corresponding to the given editing session ID.
+
+The roads crossing the polygon of the editing session are copied, with all their edges, nodes and markers.
+The nodes without edge located inside the polygon are also copied.';
 
 
 -- create_queries_from_editing_session(integer)
@@ -9381,12 +9404,18 @@ BEGIN
     ;
 
     -- Delete the production nodes without edge located exactly at the same place as a node of the editing session.
-    -- They have not been copied into the editing session, since only the nodes of the edges are copied,
-    -- and the node of the editing session could not be inserted (unique geometry)
+    -- They have not been copied into the editing session, for example if they have been created since,
+    -- and the node of the editing session could not be inserted (unique geometry).
+    -- The copied nodes are kept: they can have been moved and linked to an edge in the editing session
     DELETE FROM "road_graph".nodes AS t
     USING road_graph_editing.nodes AS s
     WHERE t.geom = s.geom
     AND t.id != s.id
+    AND NOT EXISTS (
+        SELECT 1
+        FROM road_graph_editing.nodes AS c
+        WHERE c.id = t.id
+    )
     AND NOT EXISTS (
         SELECT 1
         FROM "road_graph".edges AS e

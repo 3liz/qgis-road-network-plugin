@@ -387,7 +387,10 @@ crossing the circle are marked as not connected (no_intersection_cutting), and a
 
 
 -- FUNCTION copy_data_to_editing_session(_editing_session_id integer)
-COMMENT ON FUNCTION road_graph.copy_data_to_editing_session(_editing_session_id integer) IS 'Copy production data from the road_graph shema to the road_graph_editing schema corresponding to the given editing session ID.';
+COMMENT ON FUNCTION road_graph.copy_data_to_editing_session(_editing_session_id integer) IS 'Copy production data from the road_graph shema to the road_graph_editing schema corresponding to the given editing session ID.
+
+The roads crossing the polygon of the editing session are copied, with all their edges, nodes and markers.
+The nodes without edge located inside the polygon are also copied.';
 
 
 -- FUNCTION create_queries_from_editing_session(_editing_session_id integer)

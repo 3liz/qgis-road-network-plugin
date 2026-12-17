@@ -233,7 +233,8 @@ into several edges for nothing.
 
 The check returns one issue, with the severity `warning`, for each node:
 
-* without edge (`node_type`: `no_edge`), only when all the roads are checked,
+* without edge (`node_type`: `no_edge`), only when all the roads are checked:
+  leave the parameter **Road codes** empty. To delete them, draw an editing session polygon which contains them,
 * or between two edges of the same road (`node_type`: `two_edges`): one edge arrives at the node,
   and the other one leaves it. Are ignored the edges with different values of `no_intersection_cutting`,
   the two edges forming a loop, and the edges crossing each other, for example a loop ramp of an interchange.
