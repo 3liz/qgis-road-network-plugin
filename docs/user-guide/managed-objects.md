@@ -265,7 +265,7 @@ ON public.demo_painting
 FOR EACH ROW EXECUTE PROCEDURE road_graph.update_managed_object_linked_geometries();
 ```
 
-The connected lines are not modified when a line is split or merged with the Lizmap actions,
+The connected lines are not modified when a line is split or merged in Lizmap,
 when the managed objects are updated from the road graph, or when the editing session is merged.
 
 ## Update rules

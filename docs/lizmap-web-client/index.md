@@ -5,12 +5,12 @@ The Lizmap module [lizmap-roadnetwork-module](https://github.com/3liz/lizmap-roa
 adds tools to the web map so that users can work with **linear references**
 (road, marker, abscissa, offset and side) directly in the browser.
 
-These tools rely on [Lizmap actions](https://docs.lizmap.com/current/en/publish/configuration/action_popup.html):
-each tool calls a named action, which runs the PostgreSQL function `lizmap_get_data(json)`.
-This function calls the `road_graph` functions of the plugin
-and returns the result as GeoJSON.
+The module runs its own queries, with the `road_graph` functions of the plugin: no Lizmap action
+and no other database function are needed.
 
 !!! note
+    This page describes the version 0.2 of the module. To upgrade from a version 0.1, see [Upgrade the module](#upgrade-the-module).
+
     The user interface is displayed in the language of Lizmap: English or French, see [Translations](#translations).
     This page gives the labels of the French interface, with the English text.
 
@@ -18,12 +18,12 @@ and returns the result as GeoJSON.
 
 The module adds four tools:
 
-| Tool | Where | Lizmap actions used |
-|------|-------|---------------------|
-| [Road network panel](#road-network-panel) | Mini-dock *Graphe routier* | `get_references_from_point`, `get_road_point_from_reference` |
-| [Create a geometry from references](#create-a-geometry-from-references) | Editing form | `get_references_from_point`, `get_road_point_from_reference`, `get_road_substring_from_references`, `get_edge_start_or_end_tip_from_references` |
-| [Split a line](#split-a-line-at-a-point) | Feature popup | `split_line_by_point` |
-| [Merge two lines](#merge-two-lines) | Feature popup | `merge_selected_lines` |
+| Tool | Where |
+|------|-------|
+| [Road network panel](#road-network-panel) | Mini-dock *Graphe routier* |
+| [Create a geometry from references](#create-a-geometry-from-references) | Editing form |
+| [Split a line](#split-a-line-at-a-point) | Feature popup |
+| [Merge two lines](#merge-two-lines) | Feature popup |
 
 ### Road network panel
 
@@ -45,8 +45,7 @@ The panel contains a form with these fields:
 
 #### Get the references of a point
 
-When the panel is open, **click on the map**. The module runs the action
-`get_references_from_point` with the clicked point. The returned references
+When the panel is open, **click on the map**. The references of the clicked point
 fill the form, and the point is displayed on the map.
 
 #### Show the references when hovering the map
@@ -68,8 +67,7 @@ This option is not available while the editing form is open.
 #### Center the map on references
 
 Type a road, a marker, an abscissa, an offset and a side in the form,
-then click **Centrer** (*Center*). The module runs the action
-`get_road_point_from_reference` and zooms on the returned point, at the scale of the map
+then click **Centrer** (*Center*). The map zooms on the corresponding point, at the scale
 closest to 1:2,500 (project variable `road_network_zoom_scale`).
 
 !!! tip
@@ -125,7 +123,7 @@ in the drag and drop form.
 
 | Button | Action |
 |--------|--------|
-| **Create** | Computes the geometry from the references and replaces the geometry of the edited feature. For a point layer, the module runs `get_road_point_from_reference`. For a line layer, it runs `get_road_substring_from_references`. If the start references are after the end references, the module swaps them. |
+| **Create** | Computes the geometry from the references and replaces the geometry of the edited feature. If the start references are after the end references, the module swaps them. |
 | **Reset** | Deletes the drawn geometry, and sets again the references of the edited feature and its road code. |
 | **Edge**, start row | Sets the start references to the start of the edge located at the start references. |
 | **Road**, start row | Sets the start references to the start of the road. |
@@ -133,7 +131,6 @@ in the drag and drop form.
 | **Road**, end row | Sets the end references to the end of the road. |
 
 The **Tronçon** and **Route** buttons are only available for line layers.
-They run the action `get_edge_start_or_end_tip_from_references`.
 After that, the line geometry is computed again.
 
 #### Snap a drawn geometry to the road
@@ -141,15 +138,14 @@ After that, the line geometry is computed again.
 When the user draws or modifies the geometry with the Lizmap drawing tools,
 the module:
 
-1. runs `get_references_from_point` for the point, or for the first and last
-   vertices of the line,
-2. fills the reference fields with the returned values,
+1. reads the references of the point, or of the first and last vertices of the line,
+2. fills the reference fields with these values,
 3. replaces the drawn geometry with the geometry computed from these references.
 
 As a result, the geometry always follows the road. If the road field has a value,
 only this road is used to find the references.
 
-If no reference is found after 2 seconds, a message tells the user that the
+If no reference is found, a message tells the user that the
 geometry could not be created. The most common cause is a point more than
 50 m away from the road.
 
@@ -160,18 +156,18 @@ When the feature is saved, the **Graphe routier** panel opens again.
 This tool adds a button to the popup of the features of a line layer.
 It splits a line in two features at a point.
 
+The tool is available for the line layers of the [managed objects](../user-guide/managed-objects.md):
+their table must be in the managed objects layer.
 The button is only displayed if the user can **modify the geometry** and
 **create features** in this layer, in the Lizmap editing configuration.
 These rights can be changed with the project variable `road_network_split_rights`
-(see [Configure the module](#4-configure-the-module)).
+(see [Configure the module](#3-configure-the-module)).
 
 1. Open the **Graphe routier** panel and click on the line where it must be split.
    A red point is displayed on the map.
-2. In the popup of the line, click the button. Its label is the `title`
-   of the `split_line_by_point` action.
+2. In the popup of the line, click **Split the line at the red point**.
 3. Confirm the operation.
 
-The module sends the red point to the action `split_line_by_point`.
 The database function `road_graph.split_table_linestring_feature_by_point`
 splits the line, and the layer is refreshed.
 
@@ -180,19 +176,17 @@ in the opposite direction: the original feature keeps the first part,
 and the new feature gets the second part. Their start and end references
 are calculated in the direction of the road.
 
-The default popup button of this action is hidden, because it does not send
-the clicked point.
-
 ### Merge two lines
 
 This tool adds a button to the popup of the features of a line layer.
 It merges two features of the same layer into one feature.
 
+Like the split, the tool is available for the line layers of the managed objects.
 The button is only displayed if the user can **modify the geometry** and
 **create features** in this layer, in the Lizmap editing configuration.
 The right to delete features is not required by default, even if the second feature is deleted.
 These rights can be changed with the project variable `road_network_merge_rights`
-(see [Configure the module](#4-configure-the-module)).
+(see [Configure the module](#3-configure-the-module)).
 
 1. In the popup of the first line, click **Choose this feature to merge**. The button label becomes
    **Feature chosen to merge**.
@@ -201,7 +195,6 @@ These rights can be changed with the project variable `road_network_merge_rights
    **Merge with the chosen feature**.
 3. Confirm the operation.
 
-The module runs the action `merge_selected_lines` with the IDs of the two features.
 The database function `road_graph.merge_table_linestring_features` merges them
 and the layer is refreshed. The popup then shows only the merged feature.
 
@@ -211,6 +204,10 @@ in the direction of the road.
 
 Once a first feature is chosen, the merge button is only displayed for features
 of the same layer.
+
+!!! note
+    The server checks the rights again before a split or a merge. The lines excluded
+    by the filters of the layer for the user, by login or by polygon, cannot be split or merged.
 
 ## Installation
 
@@ -242,57 +239,50 @@ The installation creates the group of users **Road network Lizmap**, with the ri
 **Use the road network tools in the map**. In the Lizmap administration, add the users to this group,
 or give this right to other groups: the tools are only loaded for the users with this right.
 
+#### Upgrade the module
+
+With Composer, give the new version: Composer does not go from a version 0.1 to a version 0.2 with `composer update`.
+
+```bash
+composer require --working-dir=lizmap/my-packages "lizmap/lizmap-roadnetwork-module:^0.2"
+```
+
+Without Composer, replace the folder `lizmap/lizmap-modules/roadnetwork` by the one of the new version.
+
+Then run the installer and empty the cache, from the folder of Lizmap Web Client:
+
+```bash
+php lizmap/install/installer.php
+./lizmap/install/clean_vartmp.sh
+./lizmap/install/set_rights.sh
+```
+
+!!! warning
+    The map pages may return an error until the installer is run and the cache is empty.
+
+With the Docker image of Lizmap Web Client, restart the container: it runs these commands.
+
+After the upgrade from a version 0.1:
+
+* remove the actions of the plugin from the file `.qgs.action` of the projects, or delete the file if it has no other action:
+  `get_references_from_point`, `get_road_point_from_reference`, `get_road_substring_from_references`,
+  `get_edge_start_or_end_tip_from_references`, `split_line_by_point` and `merge_selected_lines`,
+* delete the functions `lizmap_get_data` and `query_to_geojson` from the database, only if no other Lizmap action uses them,
+* check that the tables of the lines to split and merge are in the
+  [managed objects layer](../user-guide/managed-objects.md#the-managed-objects-layer).
+
 ### 2. Publish the layers
 
 In the QGIS project:
 
-* add the `road_graph.edges` layer. The actions about references use this layer.
+* add the `road_graph.edges` layer. The module runs its queries in the database of this layer.
 * add the `road_graph.roads` layer and publish it as **WFS**
   (*Project properties* > *QGIS Server* > *WFS capabilities*).
   The module uses it to fill the list of roads. The layer must have
   the fields `id`, `road_code` and a field to sort the roads, `road_order` by default.
-* for the split and merge tools, add the line layers that the users can edit.
+* for the split and merge tools, add the line layers of the managed objects that the users can edit.
 
-### 3. Create the database functions and the actions file
-
-Create the functions `public.lizmap_get_data(json)` and `public.query_to_geojson(text)`
-in the database. The file [lizmap_get_data_example.sql](../media/lizmap_get_data_example.sql)
-creates both of them, with all the actions.
-
-The function uses the projection `EPSG:2154`. Change it if your data uses
-another projection.
-
-Create a file named after the QGIS project, with the extension `.action`.
-For example, for `road_network.qgs`, create `road_network.qgs.action`
-in the same folder.
-
-The file [lizmap_action_file_example.json](../media/lizmap_action_file_example.json)
-gives a complete example. Update it:
-
-* replace `edges_7df8a321_25e8_4a67_9bf8_796e4782e147` with the ID of your `edges` layer,
-* replace `LINE_LAYER_ID` with the IDs of the line layers for the split and merge tools,
-  in `layers` and in `callbacks`. Without such a layer, remove the actions `split_line_by_point`
-  and `merge_selected_lines`: they are optional.
-
-The action names must not change, because the module uses them.
-The four actions of the `edges` layer are required: without them, or without the database functions,
-the module does not load the tools, and writes the reason in the Lizmap admin log.
-
-| Action | Scope | Options | Returned feature |
-|--------|-------|---------|------------------|
-| `get_references_from_point` | `layer` | `road_code`, `vertex_number` | Point with `road_code`, `marker_code`, `abscissa`, `cumulative`, `offset`, `side`, `vertex_number` |
-| `get_road_point_from_reference` | `layer` | `road_code`, `marker_code`, `abscissa`, `offset`, `side` | Point with the references |
-| `get_road_substring_from_references` | `layer` | `road_code`, `start_marker_code`, `start_abscissa`, `end_marker_code`, `end_abscissa`, `offset`, `side` | Multilinestring with the start and end references |
-| `get_edge_start_or_end_tip_from_references` | `layer` | `road_code`, `marker_code`, `abscissa`, `start_or_end` (`start` or `end`), `tip_type` (`edge` or `road`) | Point with `marker_code`, `abscissa`, `start_or_end` |
-| `split_line_by_point` | `feature` | none (the clicked point is sent as WKT) | The clicked point, `message` and `message_detail` |
-| `merge_selected_lines` | `layer` | `feature_id_a`, `feature_id_b` | `message` and `message_detail`, no geometry |
-
-`vertex_number` tells the module where to put the result:
-`-1` for the panel, `0` for the start point and `1` for the end point
-of the edited geometry. The values `-2` to `-4` are used to read the references
-of the edited feature when the form is opened.
-
-### 4. Configure the module
+### 3. Configure the module
 
 The module is configured with variables of the QGIS project (*Project properties* > *Variables*).
 It is used only for the projects with the variable `road_network_edges_layer_id`.
@@ -326,8 +316,7 @@ in the `media/js/` folder of the Lizmap repository. To use the module instead:
 2. create the project variables from the constants of the `CONFIGURATION` section of the script:
    `ROAD_EDGES_LAYER_ID` becomes `road_network_edges_layer_id`, `ROAD_MIN_SCALE` becomes `road_network_min_scale`, etc.
    The editing rights are separated by commas, for example `createFeature,modifyGeometry`,
-3. create the function `query_to_geojson`, if it is not in the database yet,
-4. delete the files `road_network.js`, `road_network.css` and `road_network.csv` from the `media/js/` folder:
+3. delete the files `road_network.js`, `road_network.css` and `road_network.csv` from the `media/js/` folder:
    otherwise, the tools may be started twice.
 
 ## Troubleshooting
@@ -347,38 +336,16 @@ The other causes are written in the **Lizmap admin log**, with the text `roadnet
 
 * the layer of the variable `road_network_edges_layer_id` does not exist in the project,
   for example after the project has been created again with other layer IDs,
-* the actions file `.qgs.action` is missing, or the actions of the `edges` layer are missing in it,
 * the `edges` layer is not a PostgreSQL layer, or its database cannot be queried from Lizmap Web Client,
-* the function `public.lizmap_get_data(json)` or `query_to_geojson(text)` is missing in the database.
-  The function `query_to_geojson` is searched without schema: it must be in the `search_path`
-  of the PostgreSQL user of Lizmap Web Client, for example in the schema `public`.
+* functions of the plugin are missing in the schema `road_graph` of this database:
+  [upgrade the database structure](../user-guide/processing.md#upgrade-database-structure).
 
 ## Translations
 
 The texts of the tools are in the module, in English and in French, and they are displayed
 in the language of the user interface of Lizmap.
 
-The module also translates, from their English text:
-
-* the `title` and `confirm` properties of the actions, in the `.qgs.action` file,
-* the messages returned by the `lizmap_get_data` function, in the `message` field.
-  Lizmap displays them at the top of the map, and the module replaces them
-  by their translation.
-
-A message can contain a variable part, for example the detail of an error
-returned by the database. In this case, the `lizmap_get_data` function must also return
-this variable part in a `message_detail` field, and the message must end with it:
-
-| Field | Value |
-|-------|-------|
-| `message` | `An error occurred while splitting the line: The point is not close enough to the feature (distance 12 > 5m)` |
-| `message_detail` | `The point is not close enough to the feature (distance 12 > 5m)` |
-
-The message is translated with the variable part replaced by the `{detail}` placeholder,
-for example `An error occurred while splitting the line: {detail}`. The variable part itself is not translated.
-
-If you change a text in the `.qgs.action` file or in the `lizmap_get_data` function,
-it is displayed without translation.
+The detail of an error returned by the database, for example when a line cannot be split, is not translated.
 
 ## Limitations
 

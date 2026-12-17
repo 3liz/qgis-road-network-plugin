@@ -92,8 +92,9 @@ class ConfigureLizmapProject(BaseProcessingAlgorithm):
             "is added to the roads layer if needed, to display the shortest codes first."
             "\n"
             "\n"
-            "The Lizmap actions file of the project and the database functions of the actions "
-            "are also needed: see the documentation of the plugin, page Lizmap Web Client."
+            "The version 0.2 of the module, or a later one, is needed. "
+            "The split and merge are available for the line layers of the managed objects, "
+            "editable in Lizmap: see the documentation of the plugin, page Lizmap Web Client."
             "\n"
             "\n"
             "Save the project, then publish it with the Lizmap plugin."
@@ -107,7 +108,7 @@ class ConfigureLizmapProject(BaseProcessingAlgorithm):
             [QgsProcessing.SourceType.TypeVectorLine],
             defaultValue="edges",
         )
-        param.setHelp(tr("The layer of the table road_graph.edges, on which the Lizmap actions are run."))
+        param.setHelp(tr("The layer of the table road_graph.edges, whose database is used by the module."))
         self.addParameter(param)
 
         param = QgsProcessingParameterVectorLayer(

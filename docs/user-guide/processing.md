@@ -42,7 +42,7 @@ The algorithm:
 * publishes the roads layer in WFS.
 
 Then save the project and publish it with the Lizmap plugin.
-See [Configure the module](../lizmap-web-client/index.md#4-configure-the-module).
+See [Configure the module](../lizmap-web-client/index.md#3-configure-the-module).
 
 ## Structure
 
