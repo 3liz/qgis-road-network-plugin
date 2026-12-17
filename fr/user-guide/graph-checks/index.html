@@ -1886,10 +1886,11 @@ d'autres nœuds, par exemple là où les objets sources d'une route étaient dé
 en plusieurs tronçons.</p>
 <p>Le contrôle renvoie une anomalie, avec la gravité <code>warning</code>, pour chaque nœud :</p>
 <ul>
-<li>sans tronçon (<code>node_type</code> : <code>no_edge</code>), seulement quand toutes les routes sont vérifiées,</li>
-<li>ou entre deux tronçons d'une même route (<code>node_type</code> : <code>two_edges</code>) : un tronçon arrive au nœud,
-  et l'autre en part. Sont ignorés les tronçons avec des valeurs différentes de <code>no_intersection_cutting</code>,
-  les deux tronçons qui forment une boucle, et les tronçons qui se croisent, par exemple une bretelle en boucle d'un échangeur.
+<li>without edge (<code>node_type</code>: <code>no_edge</code>), only when all the roads are checked:
+  leave the parameter <strong>Road codes</strong> empty. To delete them, draw an editing session polygon which contains them,</li>
+<li>or between two edges of the same road (<code>node_type</code>: <code>two_edges</code>): one edge arrives at the node,
+  and the other one leaves it. Are ignored the edges with different values of <code>no_intersection_cutting</code>,
+  the two edges forming a loop, and the edges crossing each other, for example a loop ramp of an interchange.
   The node where a closed ring starts and ends is useful: it is ignored.</li>
 </ul>
 <p>Two edges of the same road arriving both at the node, or leaving it both, are in opposite directions:

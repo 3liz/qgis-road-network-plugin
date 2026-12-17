@@ -1822,8 +1822,7 @@ La tolérance de 10 m peut être modifiée pour la session en cours, par exemple
 <span class="k">ON</span><span class="w"> </span><span class="k">public</span><span class="p">.</span><span class="n">demo_painting</span>
 <span class="k">FOR</span><span class="w"> </span><span class="k">EACH</span><span class="w"> </span><span class="k">ROW</span><span class="w"> </span><span class="k">EXECUTE</span><span class="w"> </span><span class="k">PROCEDURE</span><span class="w"> </span><span class="n">road_graph</span><span class="p">.</span><span class="n">update_managed_object_linked_geometries</span><span class="p">();</span>
 </code></pre></div></td></tr></table></div>
-<p>The connected lines are not modified when a line is split or merged in Lizmap,
-when the managed objects are updated from the road graph, or when the editing session is merged.</p>
+<p>Les lignes raccordées ne sont pas modifiées quand une ligne est découpée ou fusionnée dans Lizmap, quand les objets gérés sont mis à jour à partir du graphe routier, ou quand la session d'édition est fusionnée.</p>
 <h2 id="update-rules">Règles de mise à jour<a class="headerlink" href="#update-rules" title="Permanent link">#</a></h2>
 <p>Quand l'utilisateur <strong>fusionne les données de la session d'édition</strong>, chaque objet impacté est <strong>automatiquement mis à jour selon la règle</strong> choisie par l'administrateur :</p>
 <ul>

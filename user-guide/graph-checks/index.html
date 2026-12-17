@@ -1886,7 +1886,8 @@ other nodes, for example where the source features of a road were split: these n
 into several edges for nothing.</p>
 <p>The check returns one issue, with the severity <code>warning</code>, for each node:</p>
 <ul>
-<li>without edge (<code>node_type</code>: <code>no_edge</code>), only when all the roads are checked,</li>
+<li>without edge (<code>node_type</code>: <code>no_edge</code>), only when all the roads are checked:
+  leave the parameter <strong>Road codes</strong> empty. To delete them, draw an editing session polygon which contains them,</li>
 <li>or between two edges of the same road (<code>node_type</code>: <code>two_edges</code>): one edge arrives at the node,
   and the other one leaves it. Are ignored the edges with different values of <code>no_intersection_cutting</code>,
   the two edges forming a loop, and the edges crossing each other, for example a loop ramp of an interchange.
