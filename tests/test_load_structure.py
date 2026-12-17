@@ -1922,6 +1922,7 @@ def test_get_reference_from_point_on_markers(rollback_db_connection: psycopg.Con
 
     The abscissas of the markers are rounded to the meter. The distance measured from the previous marker
     is different, and was returned when the point was a few micrometers before the marker.
+    Only some markers of the road are checked, since each call is slow on this long road.
     """
     sql = """
     SELECT DISTINCT
@@ -1933,6 +1934,8 @@ def test_get_reference_from_point_on_markers(rollback_db_connection: psycopg.Con
         ST_Translate(m.geom, d.x, d.y), m.road_code
     ) AS r(refs)
     WHERE m.road_code = 'D613'
+    -- Markers for which the references depended on the rounding of the coordinates
+    AND m.code IN (97, 98, 99, 126)
     -- Only the markers located on the road
     AND EXISTS (
         SELECT 1 FROM road_graph.edges AS e
@@ -1942,7 +1945,7 @@ def test_get_reference_from_point_on_markers(rollback_db_connection: psycopg.Con
     with rollback_db_connection.cursor() as cursor:
         cursor.execute(sql)
         rows = cursor.fetchall()
-        assert len(rows) > 10
+        assert len(rows) >= 6
         for row in rows:
             assert row[3:] == row[:3]
 
@@ -1986,16 +1989,33 @@ def test_get_road_point_from_reference_at_edge_ends(rollback_db_connection: psyc
     Such a marker is the start of the next edge, if any. At the end of the road, or before a gap of the road,
     the point is at the end of the edge, even if the abscissa is above the length of the road.
     """
-    # Every marker located at the end of an edge of its road, with or without an edge after it
+    # Markers located at the end of an edge of their road: 100 markers for each situation,
+    # followed by an edge, followed by a gap of the road, or at the end of the road
     sql = """
-    WITH source AS (
+    WITH marker AS (
         SELECT DISTINCT ON (m.id)
-            m.road_code, m.code, m.abscissa::real AS abscissa, m.geom
+            m.id, m.road_code, m.code, m.abscissa::real AS abscissa, m.geom,
+            CASE
+                WHEN n.id IS NULL THEN 'end'
+                WHEN ST_DWithin(ST_StartPoint(n.geom), ST_EndPoint(e.geom), 0.01) THEN 'edge'
+                ELSE 'gap'
+            END AS situation
         FROM road_graph.markers AS m
         JOIN road_graph.edges AS e
             ON e.road_code = m.road_code
             AND ST_DWithin(ST_EndPoint(e.geom), m.geom, 0.01)
+        LEFT JOIN road_graph.edges AS n
+            ON n.id = e.next_edge_id
         WHERE m.abscissa > 0
+        ORDER BY m.id, e.id
+    ),
+    source AS (
+        SELECT r.*
+        FROM (
+            SELECT m.*, row_number() OVER (PARTITION BY m.situation ORDER BY m.id) AS rank
+            FROM marker AS m
+        ) AS r
+        WHERE r.rank <= 100
     ),
     point AS (
         SELECT
@@ -2009,19 +2029,18 @@ def test_get_road_point_from_reference_at_edge_ends(rollback_db_connection: psyc
         FROM source AS s
     )
     SELECT
+        situation,
         count(*) AS nb,
         count(*) FILTER (WHERE ST_Distance(on_road, geom) < 0.05) AS nb_on_road,
         count(*) FILTER (WHERE abs(ST_Distance(on_left, on_road) - 5) < 0.05) AS nb_on_left,
         count(*) FILTER (WHERE abs(ST_Distance(on_left, on_right) - 10) < 0.05) AS nb_on_both_sides
     FROM point
+    GROUP BY situation
+    ORDER BY situation
     """
     with rollback_db_connection.cursor() as cursor:
         cursor.execute(sql)
-        row = cursor.fetchone()
-        assert row is not None
-        nb, *others = row
-        assert nb > 10
-        assert others == [nb, nb, nb]
+        assert cursor.fetchall() == [(situation, 100, 100, 100, 100) for situation in ("edge", "end", "gap")]
 
         # Abscissa above the length of the road: end of the last edge
         cursor.execute(
@@ -5504,9 +5523,10 @@ def test_node_moved_near_another_node(rollback_db_connection: psycopg.Connection
         )
         SELECT a.id, b.id, l.id
         FROM crossroads AS a
-        JOIN crossroads AS b ON b.id != a.id
+        JOIN crossroads AS b
+            ON b.id != a.id AND ST_DWithin(a.geom, b.geom, 300)
         LEFT JOIN road_graph.edges AS l
-            ON ARRAY[l.start_node, l.end_node] @> ARRAY[a.id, b.id]
+            ON (l.start_node, l.end_node) IN ((a.id, b.id), (b.id, a.id))
         WHERE CASE
             WHEN %(linked)s THEN l.id IS NOT NULL AND ST_Length(l.geom) < 5
             ELSE l.id IS NULL AND ST_Distance(a.geom, b.geom) BETWEEN 100 AND 300
@@ -5551,7 +5571,7 @@ def test_node_moved_near_another_node(rollback_db_connection: psycopg.Connection
     assert fetch_one(cursor)[0] == 0
 
 
-# Modifications of the road D613, around its edge EDGE (70th edge of the road),
+# Modifications of the road D83, around its edge EDGE (20th edge of the 41 edges of the road),
 # for the test of the references calculated only downstream of the modification
 DOWNSTREAM_REFERENCES_EDITS = {
     "move_vertex": """
@@ -5572,14 +5592,14 @@ DOWNSTREAM_REFERENCES_EDITS = {
         WHERE e.id = EDGE
         AND m.id = (
             SELECT k.id FROM road_graph.markers AS k
-            WHERE k.road_code = 'D613' AND NOT k.is_virtual
+            WHERE k.road_code = 'D83' AND NOT k.is_virtual
             ORDER BY k.geom <-> e.geom
             LIMIT 1
         )
     """,
     "insert_marker": """
         INSERT INTO road_graph.markers (road_code, code, abscissa, is_virtual, geom)
-        SELECT 'D613', e.start_marker, 999, True, ST_LineInterpolatePoint(e.geom, 0.5)
+        SELECT 'D83', e.start_marker, 999, True, ST_LineInterpolatePoint(e.geom, 0.5)
         FROM road_graph.edges AS e
         WHERE e.id = EDGE
     """,
@@ -5587,7 +5607,7 @@ DOWNSTREAM_REFERENCES_EDITS = {
         DELETE FROM road_graph.markers
         WHERE id = (
             SELECT k.id FROM road_graph.markers AS k, road_graph.edges AS e
-            WHERE e.id = EDGE AND k.road_code = 'D613' AND NOT k.is_virtual
+            WHERE e.id = EDGE AND k.road_code = 'D83' AND NOT k.is_virtual
             ORDER BY k.geom <-> e.geom
             LIMIT 1
         )
@@ -5607,11 +5627,11 @@ def test_references_updated_downstream(rollback_db_connection: psycopg.Connectio
 
     # References of all the edges of the road calculated again first:
     # some references of the test data have been calculated by an older version
-    cursor.execute("SELECT road_graph.update_edge_references('D613', NULL)")
+    cursor.execute("SELECT road_graph.update_edge_references('D83', NULL)")
     cursor.execute("""
         SELECT o.id
-        FROM road_graph.get_ordered_edges('D613', -1, 'downstream') AS o
-        WHERE o.edge_order = 70
+        FROM road_graph.get_ordered_edges('D83', -1, 'downstream') AS o
+        WHERE o.edge_order = 20
     """)
     edge_id = fetch_one(cursor)[0]
 
@@ -5620,14 +5640,14 @@ def test_references_updated_downstream(rollback_db_connection: psycopg.Connectio
             e.id, e.start_marker, round(e.start_abscissa::numeric, 1), round(e.start_cumulative::numeric, 1),
             e.end_marker, round(e.end_abscissa::numeric, 1), round(e.end_cumulative::numeric, 1)
         FROM road_graph.edges AS e
-        WHERE e.road_code = 'D613'
+        WHERE e.road_code = 'D83'
         ORDER BY e.id
     """
 
     # Physical location of the first edge of the road: it changes if the row is updated
     first_edge_sql = """
         SELECT e.ctid::text
-        FROM road_graph.get_ordered_edges('D613', -1, 'downstream') AS o
+        FROM road_graph.get_ordered_edges('D83', -1, 'downstream') AS o
         JOIN road_graph.edges AS e ON e.id = o.id
         WHERE o.edge_order = 1
     """
@@ -5643,7 +5663,7 @@ def test_references_updated_downstream(rollback_db_connection: psycopg.Connectio
     assert fetch_one(cursor)[0] == first_edge_location
 
     # Same references as the ones calculated for all the edges
-    cursor.execute("SELECT road_graph.update_edge_references('D613', NULL)")
+    cursor.execute("SELECT road_graph.update_edge_references('D83', NULL)")
     cursor.execute(references_sql)
     assert cursor.fetchall() == references
 
