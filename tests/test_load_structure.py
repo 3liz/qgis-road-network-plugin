@@ -1950,6 +1950,70 @@ def test_get_road_point_from_reference():
     assert result[1] == 6895774.58
 
 
+def test_get_road_point_from_reference_at_edge_ends(rollback_db_connection: psycopg.Connection):
+    """The point of a marker located at the end of an edge keeps its offset.
+
+    Such a marker is the start of the next edge, if any. At the end of the road, or before a gap of the road,
+    the point is at the end of the edge, even if the abscissa is above the length of the road.
+    """
+    # Every marker located at the end of an edge of its road, with or without an edge after it
+    sql = """
+    WITH source AS (
+        SELECT DISTINCT ON (m.id)
+            m.road_code, m.code, m.abscissa::real AS abscissa, m.geom
+        FROM road_graph.markers AS m
+        JOIN road_graph.edges AS e
+            ON e.road_code = m.road_code
+            AND ST_DWithin(ST_EndPoint(e.geom), m.geom, 0.01)
+        WHERE m.abscissa > 0
+    ),
+    point AS (
+        SELECT
+            s.*,
+            (road_graph.get_road_point_from_reference(
+                s.road_code, s.code, s.abscissa, 0, 'left')->>'geom')::geometry AS on_road,
+            (road_graph.get_road_point_from_reference(
+                s.road_code, s.code, s.abscissa, 5, 'left')->>'geom')::geometry AS on_left,
+            (road_graph.get_road_point_from_reference(
+                s.road_code, s.code, s.abscissa, 5, 'right')->>'geom')::geometry AS on_right
+        FROM source AS s
+    )
+    SELECT
+        count(*) AS nb,
+        count(*) FILTER (WHERE ST_Distance(on_road, geom) < 0.05) AS nb_on_road,
+        count(*) FILTER (WHERE abs(ST_Distance(on_left, on_road) - 5) < 0.05) AS nb_on_left,
+        count(*) FILTER (WHERE abs(ST_Distance(on_left, on_right) - 10) < 0.05) AS nb_on_both_sides
+    FROM point
+    """
+    with rollback_db_connection.cursor() as cursor:
+        cursor.execute(sql)
+        row = cursor.fetchone()
+        assert row is not None
+        nb, *others = row
+        assert nb > 10
+        assert others == [nb, nb, nb]
+
+        # Abscissa above the length of the road: end of the last edge
+        cursor.execute(
+            """
+            SELECT ST_Distance(
+                (road_graph.get_road_point_from_reference(
+                    e.road_code, e.end_marker, (e.end_abscissa + 5000)::real, 3, 'right')->>'geom')::geometry,
+                ST_EndPoint(e.geom)
+            )
+            FROM road_graph.edges AS e
+            WHERE e.next_edge_id IS NULL AND e.road_code = 'D613'
+            ORDER BY e.end_cumulative DESC LIMIT 1
+            """
+        )
+        row = cursor.fetchone()
+        assert row is not None and abs(row[0] - 3) < 0.05
+
+        # Unknown marker: no point
+        cursor.execute("SELECT road_graph.get_road_point_from_reference('D613', 9999, 0, 5, 'left')->>'geom'")
+        assert cursor.fetchone() == (None,)
+
+
 def test_get_road_substring_from_references():
     """Test the function get_road_substring_from_references
     which returns a substring of a road between two references."""

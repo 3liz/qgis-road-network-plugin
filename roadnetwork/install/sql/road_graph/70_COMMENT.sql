@@ -690,7 +690,11 @@ It returns one row, or no row if the road has no edge or no marker.
 
 
 -- FUNCTION get_road_point_from_reference(_road_code text, _marker_code integer, _abscissa real, _offset real, _side text)
-COMMENT ON FUNCTION road_graph.get_road_point_from_reference(_road_code text, _marker_code integer, _abscissa real, _offset real, _side text) IS 'Returns a JSON object with the given references and the geometry of the corresponding point';
+COMMENT ON FUNCTION road_graph.get_road_point_from_reference(_road_code text, _marker_code integer, _abscissa real, _offset real, _side text) IS 'Returns a JSON object with the given references and the geometry of the corresponding point.
+
+The offset is applied perpendicularly to the road. If the abscissa is above the length of the road
+after the marker, the end of the road is used.
+';
 
 
 -- FUNCTION get_road_previous_marker_from_point(_road_code text, _point geometry, _use_cache boolean, _edge_id integer, _last_passage boolean)

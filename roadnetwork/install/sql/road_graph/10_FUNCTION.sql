@@ -7386,6 +7386,8 @@ DECLARE
     get_downstream_multilinestring_from_reference record;
     _closest_marker_abscissa real;
     _downstream_road geometry(MULTILINESTRING, 2154);
+    _measured_road geometry;
+    _measure double precision;
     result_point geometry(POINT, 2154);
     raise_notice text;
 BEGIN
@@ -7417,6 +7419,43 @@ BEGIN
     _closest_marker_abscissa = get_downstream_multilinestring_from_reference.closest_marker_abscissa;
     _downstream_road = get_downstream_multilinestring_from_reference.downstream_road;
 
+    -- Distance from the marker
+    _measure = _abscissa - _closest_marker_abscissa;
+
+    -- The downstream road starts with a part without length when the marker is at the end of an edge.
+    -- ST_LocateAlong returns a point without offset for such a part, or an error if there is nothing after it:
+    -- it is removed, or replaced by the edge ending at the marker if the point is at the marker
+    SELECT INTO _measured_road
+        ST_Collect(d.geom ORDER BY d.path)
+    FROM ST_Dump(_downstream_road) AS d
+    WHERE ST_Length(d.geom) > 0
+    ;
+    IF _downstream_road IS NOT NULL
+        AND (
+            _measured_road IS NULL
+            OR (_measure <= 0 AND ST_Length(ST_GeometryN(_downstream_road, 1)) = 0)
+        )
+    THEN
+        SELECT INTO _measured_road
+            ST_Multi(e.geom)
+        FROM road_graph.edges AS e
+        WHERE e.road_code = _road_code
+        ORDER BY ST_Distance(ST_EndPoint(e.geom), ST_StartPoint(ST_GeometryN(_downstream_road, 1))), e.start_cumulative
+        LIMIT 1
+        ;
+        _measure = ST_Length(_measured_road);
+    END IF;
+
+    -- Add measure to the road part from 0 to length
+    _measured_road = ST_AddMeasure(_measured_road, 0, ST_Length(_measured_road));
+
+    -- The distance cannot be above the measure of the last point of the road:
+    -- it can be slightly different from the length, because of the rounding
+    _measure = LEAST(
+        _measure,
+        ST_M(ST_EndPoint(ST_GeometryN(_measured_road, ST_NumGeometries(_measured_road))))
+    );
+
     -- Return point
     SELECT INTO result_point
     ST_ReducePrecision(
@@ -7424,17 +7463,10 @@ BEGIN
         ST_GeometryN(
             -- Remove M measure from the result multipoint
             ST_Force2D(
-                -- Locate the point on the measured downstream road part
+                -- Locate the point on the measured road part
                 ST_LocateAlong(
-                    -- Add measure to the downstream road part from 0 to length
-                    ST_AddMeasure(_downstream_road, 0, ST_Length(_downstream_road)),
-                    -- Abscissa cannot be above length
-                    -- We must also add the marker abscissa
-                    CASE
-                        WHEN "_abscissa" - _closest_marker_abscissa >= ST_Length(_downstream_road)
-                            THEN ST_Length(_downstream_road)
-                        ELSE "_abscissa" - _closest_marker_abscissa
-                    END,
+                    _measured_road,
+                    _measure,
                     -- JSON helper to choose side and offset
                     ((json_build_object('left', +1, 'right', -1))->>("_side"))::integer * "_offset"
                 )
@@ -7461,7 +7493,11 @@ $$;
 
 
 -- FUNCTION get_road_point_from_reference(_road_code text, _marker_code integer, _abscissa real, _offset real, _side text)
-COMMENT ON FUNCTION road_graph.get_road_point_from_reference(_road_code text, _marker_code integer, _abscissa real, _offset real, _side text) IS 'Returns a JSON object with the given references and the geometry of the corresponding point';
+COMMENT ON FUNCTION road_graph.get_road_point_from_reference(_road_code text, _marker_code integer, _abscissa real, _offset real, _side text) IS 'Returns a JSON object with the given references and the geometry of the corresponding point.
+
+The offset is applied perpendicularly to the road. If the abscissa is above the length of the road
+after the marker, the end of the road is used.
+';
 
 
 -- get_road_previous_marker_from_point(text, geometry, boolean, integer, boolean)
