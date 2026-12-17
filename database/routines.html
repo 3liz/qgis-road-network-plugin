@@ -666,6 +666,15 @@
 <p>It only works in the editing schema, with road_graph_editing.refresh_graph_issues. It returns the number of issues found.</p></td>
                                     </tr>
                                     <tr>
+                                        <td><a href="routines/aa_before_geometry_insert_or_up_4c6d4a8c.html">aa_before_geometry_insert_or_update()</a></td>
+                                        <td>FUNCTION</td>
+                                        <td>plpgsql</td>
+                                        <td>false</td>
+                                        <td>trigger</td>
+                                        <td>INVOKER</td>
+                                        <td><p>Fonction qui arrondit la précision des coordonnées à 0.1 soit 10cm si ce n&rsquo;est pas déjà fait lors d&rsquo;une création ou d&rsquo;une modification de géométrie. Elle est préfixée par aa_ pour être lancée avant les autres trigger, car l&rsquo;ordre alphabétique compte.</p></td>
+                                    </tr>
+                                    <tr>
                                         <td><a href="routines/split_edge_by_node_edge_record__d434b826.html">split_edge_by_node(edge_record record, node_record record, minimum_distance_from_linestring real, maximum_distance_from_start_end_points real)</a></td>
                                         <td>FUNCTION</td>
                                         <td>plpgsql</td>
@@ -682,15 +691,6 @@
                                         <td>integer</td>
                                         <td>INVOKER</td>
                                         <td><p>Get the roundabout node at the top of the circle. It only exists because QGIS creates a circle with a point at the top. We need to delete this node and merge edges around it. This function does nothing if no node is found at the exact top position of the circle.</p></td>
-                                    </tr>
-                                    <tr>
-                                        <td><a href="routines/aa_before_geometry_insert_or_up_4c6d4a8c.html">aa_before_geometry_insert_or_update()</a></td>
-                                        <td>FUNCTION</td>
-                                        <td>plpgsql</td>
-                                        <td>false</td>
-                                        <td>trigger</td>
-                                        <td>INVOKER</td>
-                                        <td><p>Fonction qui arrondit la précision des coordonnées à 0.1 soit 10cm si ce n&rsquo;est pas déjà fait lors d&rsquo;une création ou d&rsquo;une modification de géométrie. Elle est préfixée par aa_ pour être lancée avant les autres trigger, car l&rsquo;ordre alphabétique compte.</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/check_graph_edge_links__road_co_1f32fd2a.html">check_graph_edge_links(_road_codes text[], _options jsonb)</a></td>
@@ -733,7 +733,8 @@
                                         <td>false</td>
                                         <td>jsonb</td>
                                         <td>INVOKER</td>
-                                        <td><p>Returns a JSON object with the given references and the geometry of the corresponding point</p></td>
+                                        <td><p>Returns a JSON object with the given references and the geometry of the corresponding point.</p>
+<p>The offset is applied perpendicularly to the road. If the abscissa is above the length of the road after the marker, the end of the road is used.</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/clean_digitized_roundabout__roa_d007d1ba.html">clean_digitized_roundabout(_road_code text)</a></td>
@@ -854,17 +855,6 @@
 <p>An issue is returned for each group of consecutive edges in the opposite direction of their sequence. The details give the reason (markers or neighbours), the number of edges and their length, and the number of consecutive markers in the direction of the road and in the opposite direction. The issue can be fixed with the action reverse_edges, which reverses the geometry of the edges.</p></td>
                                     </tr>
                                     <tr>
-                                        <td><a href="routines/fix_graph_mark_as_bridge__param_9395eed3.html">fix_graph_mark_as_bridge(_params jsonb)</a></td>
-                                        <td>FUNCTION</td>
-                                        <td>plpgsql</td>
-                                        <td>false</td>
-                                        <td>jsonb</td>
-                                        <td>INVOKER</td>
-                                        <td><p>Action mark_as_bridge run by the function fix_graph_issue, to fix the issues of the check G01 when the edges must not be connected, for example on a bridge or in a tunnel.</p>
-<p>It sets the field no_intersection_cutting to True for the edges passing by the crossing point: the given edge if the parameter _params contains edge_id, or else all the edges of edge_ids: {&ldquo;point&rdquo;: &ldquo;SRID=2154;POINT(x y)&rdquo;, &ldquo;edge_ids&rdquo;: [12, 34], &ldquo;edge_id&rdquo;: 12}.</p>
-<p>It returns a JSON object with the keys status (success, or skipped if the edges are already marked) and message.</p></td>
-                                    </tr>
-                                    <tr>
                                         <td><a href="routines/check_graph_t_junction_gaps__ro_4f339a80.html">check_graph_t_junction_gaps(_road_codes text[], _options jsonb)</a></td>
                                         <td>FUNCTION</td>
                                         <td>plpgsql</td>
@@ -874,6 +864,17 @@
                                         <td><p>Check G02 run by the function check_graph: find the edges ending near another edge without being connected to it, for example a road arriving on another road and stopping a few decimeters before it (T junction).</p>
 <p>An issue is returned for each free end of an edge (no other edge is connected to it) which is less than the tolerance from another edge: option tolerance, 2 m by default. The edges connected to the opposite end of the edge are ignored, for example its next edge if it is very short, and the edges crossed by the edge near its free end: the edge goes beyond the other edge, which is found by the check G01. When two free ends are close to each other, only one issue is returned.</p>
 <p>The point to join is the closest point of the other edge, or its start or end point if it is less than 50 cm from it. The details give the road codes of the two edges, the distance, and the join type: edge or edge_end. The issue can be fixed with the action extend_edge, which adds the point to join at the free end of the edge.</p></td>
+                                    </tr>
+                                    <tr>
+                                        <td><a href="routines/fix_graph_mark_as_bridge__param_9395eed3.html">fix_graph_mark_as_bridge(_params jsonb)</a></td>
+                                        <td>FUNCTION</td>
+                                        <td>plpgsql</td>
+                                        <td>false</td>
+                                        <td>jsonb</td>
+                                        <td>INVOKER</td>
+                                        <td><p>Action mark_as_bridge run by the function fix_graph_issue, to fix the issues of the check G01 when the edges must not be connected, for example on a bridge or in a tunnel.</p>
+<p>It sets the field no_intersection_cutting to True for the edges passing by the crossing point: the given edge if the parameter _params contains edge_id, or else all the edges of edge_ids: {&ldquo;point&rdquo;: &ldquo;SRID=2154;POINT(x y)&rdquo;, &ldquo;edge_ids&rdquo;: [12, 34], &ldquo;edge_id&rdquo;: 12}.</p>
+<p>It returns a JSON object with the keys status (success, or skipped if the edges are already marked) and message.</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/editing_survey___e14344a2.html">editing_survey()</a></td>
