@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.10.0 - 2026-12-17
+
+### Summary
+
+**Upgrade notes**
+
+* Run the algorithm `Upgrade database structure` to upgrade the database (migration 53)
+* Point layers with an offset: some points located at the end of an edge may have been placed on the road axis.
+  If the references of the layer are right, run `Update managed objects from the road graph` on it,
+  after the migration, with the policy `Update geometries`
+* Lizmap Web Client: upgrade the module lizmap-roadnetwork-module to the version 0.2.0
+
 ### Added
 
 * **Graph**: a road can end on itself (loop) or on its start (closed ring), without a BIS road
@@ -16,6 +28,7 @@
 
 * **Editing session**: foreign key error on the nodes when merging the data
 * **Editing session**: a node used by roads outside the polygon cannot be deleted anymore
+* **Editing session**: the nodes without edge are copied, and can be deleted with the check G04
 * **References**: the offset is no longer ignored at the markers located at the end of an edge,
   and the point at the end of a road is no longer an error
 * **References**: stable abscissa for a point located on a marker, for example at an intersection
