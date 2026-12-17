@@ -168,7 +168,7 @@
                                         <td>false</td>
                                         <td>trigger</td>
                                         <td>INVOKER</td>
-                                        <td><p>When a node is deleted, we update all the edges linked to it to keep the graph consistent. We also merge edges if the deleted node was between two edges.</p></td>
+                                        <td><p>When a node is deleted, we update all the edges linked to it to keep the graph consistent. We also merge edges if the deleted node was between two edges. A node used by roads which have not been copied into the editing session is kept (see is_node_used_by_other_roads): an exception is raised if the user deletes it.</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/fix_graph_delete_duplicate_edge_76b56e49.html">fix_graph_delete_duplicate_edges(_params jsonb)</a></td>
@@ -180,6 +180,17 @@
                                         <td><p>Action delete_duplicate_edges run by the function fix_graph_issue, to fix the issues of the check G12: delete the duplicates of an edge.</p>
 <p>The parameters give the kept edge, the duplicate edges and the tolerance: {&ldquo;edge_id&rdquo;: 12, &ldquo;duplicate_edge_ids&rdquo;: [13, 14], &ldquo;tolerance&rdquo;: 0.5}. Only the edges which are still duplicates of the kept edge, with the same road code, are deleted, one by one: the trigger after_edge_delete links the previous and next edges of each deleted edge.</p>
 <p>It returns a JSON object with the keys status (success, skipped if there is no duplicate anymore, or error) and message.</p></td>
+                                    </tr>
+                                    <tr>
+                                        <td><a href="routines/is_node_used_by_other_roads__no_9a914300.html">is_node_used_by_other_roads(_node_id integer)</a></td>
+                                        <td>FUNCTION</td>
+                                        <td>sql</td>
+                                        <td>false</td>
+                                        <td>boolean</td>
+                                        <td>INVOKER</td>
+                                        <td><p>Check if the given node is used, in the production schema, by edges which have not been copied into the editing session.</p>
+<p>Only the roads crossing the polygon of the editing session are copied. Outside this polygon, the nodes of these roads can also be used by other roads, which are not visible in the editing schema: these nodes must not be deleted, and the edges around them must not be merged.</p>
+<p>It returns True if such an edge exists. It always returns False in the production schema.</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/update_table_references_from_ge_906013e1.html">update_table_references_from_geometries(_schema_name text, _table_name text, _road_codes text[], _update_offset_and_side boolean DEFAULT true, _impacts jsonb DEFAULT NULL::jsonb)</a></td>
@@ -251,7 +262,8 @@
                                         <td>false</td>
                                         <td>boolean</td>
                                         <td>DEFINER</td>
-                                        <td><p>Copy data from the given editing session into the road_graph schema.</p></td>
+                                        <td><p>Copy data from the given editing session into the road_graph schema.</p>
+<p>The production nodes without edge located at the same place as a node of the editing session are replaced by this node.</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/check_graph_short_edges__road_c_79a8be76.html">check_graph_short_edges(_road_codes text[], _options jsonb)</a></td>
@@ -503,6 +515,15 @@
 </ul></td>
                                     </tr>
                                     <tr>
+                                        <td><a href="routines/get_managed_object_geometry_fro_24c51c03.html">get_managed_object_geometry_from_references(_road_code text, _start_marker_code integer, _start_abscissa real, _end_marker_code integer, _end_abscissa real, _offset real, _side text)</a></td>
+                                        <td>FUNCTION</td>
+                                        <td>plpgsql</td>
+                                        <td>false</td>
+                                        <td>jsonb</td>
+                                        <td>INVOKER</td>
+                                        <td><p>Get the geometry of a managed object from its references, with the functions get_road_point_from_reference for a point (_end_marker_code is NULL) or get_road_substring_from_references for a line. It returns NULL with a warning instead of raising an exception if the geometry cannot be calculated, for example if the end references are before the start references.</p></td>
+                                    </tr>
+                                    <tr>
                                         <td><a href="routines/toggle_foreign_key_constraints__12b5438f.html">toggle_foreign_key_constraints(_toggle boolean DEFAULT true)</a></td>
                                         <td>FUNCTION</td>
                                         <td>plpgsql</td>
@@ -511,15 +532,6 @@
                                         <td>DEFINER</td>
                                         <td><p>Deactivate or reactivate the foreign key constraints to ease the merging road_graph_editing data into road_graph schema. It is also used when importing data from templates.</p>
 <p>Under the hood, it drops or drops &amp; creates the constraint depending on the value of the _toggle parameter</p></td>
-                                    </tr>
-                                    <tr>
-                                        <td><a href="routines/get_managed_object_geometry_fro_24c51c03.html">get_managed_object_geometry_from_references(_road_code text, _start_marker_code integer, _start_abscissa real, _end_marker_code integer, _end_abscissa real, _offset real, _side text)</a></td>
-                                        <td>FUNCTION</td>
-                                        <td>plpgsql</td>
-                                        <td>false</td>
-                                        <td>jsonb</td>
-                                        <td>INVOKER</td>
-                                        <td><p>Get the geometry of a managed object from its references, with the functions get_road_point_from_reference for a point (_end_marker_code is NULL) or get_road_substring_from_references for a line. It returns NULL with a warning instead of raising an exception if the geometry cannot be calculated, for example if the end references are before the start references.</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/get_road_start_edge__road_code__7b37a810.html">get_road_start_edge(_road_code text, _edge_ids integer[])</a></td>
@@ -654,15 +666,6 @@
 <p>It only works in the editing schema, with road_graph_editing.refresh_graph_issues. It returns the number of issues found.</p></td>
                                     </tr>
                                     <tr>
-                                        <td><a href="routines/get_upper_roundabout_node_to_de_f8905d65.html">get_upper_roundabout_node_to_delete(_road_code text)</a></td>
-                                        <td>FUNCTION</td>
-                                        <td>plpgsql</td>
-                                        <td>false</td>
-                                        <td>integer</td>
-                                        <td>INVOKER</td>
-                                        <td><p>Get the roundabout node at the top of the circle. It only exists because QGIS creates a circle with a point at the top. We need to delete this node and merge edges around it. This function does nothing if no node is found at the exact top position of the circle.</p></td>
-                                    </tr>
-                                    <tr>
                                         <td><a href="routines/split_edge_by_node_edge_record__d434b826.html">split_edge_by_node(edge_record record, node_record record, minimum_distance_from_linestring real, maximum_distance_from_start_end_points real)</a></td>
                                         <td>FUNCTION</td>
                                         <td>plpgsql</td>
@@ -670,6 +673,15 @@
                                         <td>integer</td>
                                         <td>INVOKER</td>
                                         <td><p>Split an edge by a node. The node must be close enough to the edge and not too close from the edge start or end point. The function returns the id of the new created edge or null if the edge has not been split.</p></td>
+                                    </tr>
+                                    <tr>
+                                        <td><a href="routines/get_upper_roundabout_node_to_de_f8905d65.html">get_upper_roundabout_node_to_delete(_road_code text)</a></td>
+                                        <td>FUNCTION</td>
+                                        <td>plpgsql</td>
+                                        <td>false</td>
+                                        <td>integer</td>
+                                        <td>INVOKER</td>
+                                        <td><p>Get the roundabout node at the top of the circle. It only exists because QGIS creates a circle with a point at the top. We need to delete this node and merge edges around it. This function does nothing if no node is found at the exact top position of the circle.</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/aa_before_geometry_insert_or_up_4c6d4a8c.html">aa_before_geometry_insert_or_update()</a></td>
@@ -784,7 +796,8 @@
                                         <td>false</td>
                                         <td>TABLE(sql_text text)</td>
                                         <td>INVOKER</td>
-                                        <td><p>Build SQL queries to run from the editing_sessions.logged_ids column content for the given editing session</p></td>
+                                        <td><p>Build SQL queries to run from the editing_sessions.logged_ids column content for the given editing session.</p>
+<p>For each table, the objects are deleted, then updated, then inserted. The nodes used by edges which have not been copied into the editing session are not deleted.</p></td>
                                     </tr>
                                     <tr>
                                         <td><a href="routines/fix_graph_cut_edges__params_jso_73b952f4.html">fix_graph_cut_edges(_params jsonb)</a></td>
