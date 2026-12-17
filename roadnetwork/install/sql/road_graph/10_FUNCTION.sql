@@ -416,6 +416,8 @@ BEGIN
         AND test_edges.nb_road_codes = 1
         -- prevent to merge the remaining edge with the next one which has the same road code as the deleted edge
         AND test_edges.road_code != OLD.road_code
+        -- the node is not used by roads which have not been copied into the editing session
+        AND NOT road_graph.is_node_used_by_other_roads(OLD.end_node)
     THEN
         IF raise_notice IN ('yes', 'info', 'debug') THEN
             RAISE NOTICE 'after_edge_delete % OLD.end_node - We must merge - % ',
@@ -443,6 +445,7 @@ BEGIN
         test_edges.nb = 2
         AND test_edges.nb_road_codes = 1
         AND test_edges.road_code != OLD.road_code
+        AND NOT road_graph.is_node_used_by_other_roads(OLD.start_node)
     THEN
         IF raise_notice IN ('yes', 'info', 'debug') THEN
             RAISE NOTICE 'after_edge_delete % OLD.start_node - We must merge - % ',
@@ -1866,6 +1869,18 @@ DECLARE
     _set_config text;
     raise_notice text;
 BEGIN
+    -- Keep the node if it is used by roads which have not been copied into the editing session
+    IF road_graph.get_current_setting('road.graph.disable.trigger', '0') != '1'
+        AND road_graph.is_node_used_by_other_roads(OLD.id)
+    THEN
+        -- Deletion made by the triggers of the edges: the node is only kept
+        IF pg_trigger_depth() > 1 THEN
+            RETURN NULL;
+        END IF;
+        RAISE EXCEPTION 'Node n° % cannot be deleted because it is used by roads outside the editing session polygon',
+            OLD.id;
+    END IF;
+
     -- Set config to avoid the other triggers (after edge actions)
     -- to delete it again, which will raise an exception
     SELECT set_config('road.graph.node.already.deleted', OLD.id::text, true)
@@ -1936,6 +1951,8 @@ $$;
 -- FUNCTION before_node_delete()
 COMMENT ON FUNCTION road_graph.before_node_delete() IS 'When a node is deleted, we update all the edges linked to it to keep the graph consistent.
 We also merge edges if the deleted node was between two edges.
+A node used by roads which have not been copied into the editing session is kept (see is_node_used_by_other_roads):
+an exception is raised if the user deletes it.
 ';
 
 
@@ -4437,10 +4454,11 @@ BEGIN
     RETURN QUERY
     WITH
     items AS (
-        SELECT unnest(array['nodes', 'roads', 'edges', 'markers']) AS item
+        SELECT t.item, t.item_order
+        FROM unnest(array['nodes', 'roads', 'edges', 'markers']) WITH ORDINALITY AS t(item, item_order)
     ),
     ids AS (
-        SELECT item, logged_ids->item AS item_ids
+        SELECT item, item_order, logged_ids->item AS item_ids
         FROM items, "road_graph".editing_sessions
         WHERE status = 'edited'
         AND id = _editing_session_id
@@ -4454,7 +4472,7 @@ BEGIN
         GROUP BY item
     ),
     queries AS (
-        SELECT item, "key"::integer AS id, "value" AS op
+        SELECT item, item_order, "key"::integer AS id, "value" AS op
         FROM ids, jsonb_each_text(item_ids)
     )
     SELECT concat(
@@ -4479,13 +4497,29 @@ BEGIN
             WHEN op = 'D' THEN ' WHERE t.id = ' || id::text
         END,
         CASE
+            -- A node which cannot be inserted because of its geometry must not be ignored:
+            -- its edges would reference a missing node
+            WHEN op = 'I' AND q.item = 'nodes' THEN ' ON CONFLICT (id) DO NOTHING '
             WHEN op = 'I' THEN ' ON CONFLICT DO NOTHING '
+            -- Keep the nodes used by edges which have not been copied into the editing session
+            WHEN op = 'D' AND q.item = 'nodes' THEN concat(
+                ' AND NOT EXISTS (',
+                'SELECT 1 FROM "road_graph".edges AS e',
+                ' WHERE (e.start_node = t.id OR e.end_node = t.id)',
+                ' AND NOT EXISTS (',
+                'SELECT 1 FROM "road_graph".editing_sessions AS es',
+                ' WHERE es.id = ', _editing_session_id,
+                ' AND es.cloned_ids->''edges'' ? e.id::text',
+                '))'
+            )
             ELSE ''
         END,
         ';'
     ) AS sql
     FROM queries AS q, item_cols AS c
     WHERE q.item = c.item
+    -- For each table, delete, then update, then insert: a new object can replace a deleted or moved one
+    ORDER BY q.item_order, array_position(ARRAY['D', 'U', 'I'], q.op), q.id
     ;
 
 END;
@@ -4493,7 +4527,10 @@ $$;
 
 
 -- FUNCTION create_queries_from_editing_session(_editing_session_id integer)
-COMMENT ON FUNCTION road_graph.create_queries_from_editing_session(_editing_session_id integer) IS 'Build SQL queries to run from the editing_sessions.logged_ids column content for the given editing session';
+COMMENT ON FUNCTION road_graph.create_queries_from_editing_session(_editing_session_id integer) IS 'Build SQL queries to run from the editing_sessions.logged_ids column content for the given editing session.
+
+For each table, the objects are deleted, then updated, then inserted.
+The nodes used by edges which have not been copied into the editing session are not deleted.';
 
 
 -- drop_editing_session(integer)
@@ -9036,6 +9073,42 @@ $_$;
 COMMENT ON FUNCTION road_graph.import_data_from_template_tables(_source_schema text, _source_edges_table text, _source_markers_table text) IS 'Import data from the given schema and edges & markers source tables';
 
 
+-- is_node_used_by_other_roads(integer)
+CREATE FUNCTION road_graph.is_node_used_by_other_roads(_node_id integer) RETURNS boolean
+    LANGUAGE sql STABLE
+    AS $$
+    -- The quoted schema name "road_graph" is not replaced by the plugin
+    -- when creating the road_graph_editing schema: it is always the production schema
+    SELECT EXISTS (
+        SELECT 1
+        FROM "road_graph".edges AS e
+        WHERE (e.start_node = _node_id OR e.end_node = _node_id)
+        -- The road of the edge is not in the current schema
+        AND NOT EXISTS (
+            SELECT 1
+            FROM road_graph.roads AS r
+            WHERE r.road_code = e.road_code
+        )
+        -- and the edge has not been copied: its road could have been renamed or deleted since
+        AND NOT EXISTS (
+            SELECT 1
+            FROM road_graph.editing_sessions AS s
+            WHERE s.cloned_ids->'edges' ? e.id::text
+        )
+    );
+$$;
+
+
+-- FUNCTION is_node_used_by_other_roads(_node_id integer)
+COMMENT ON FUNCTION road_graph.is_node_used_by_other_roads(_node_id integer) IS 'Check if the given node is used, in the production schema, by edges which have not been copied into the editing session.
+
+Only the roads crossing the polygon of the editing session are copied. Outside this polygon, the nodes of these roads
+can also be used by other roads, which are not visible in the editing schema: these nodes must not be deleted,
+and the edges around them must not be merged.
+
+It returns True if such an edge exists. It always returns False in the production schema.';
+
+
 -- locate_point_on_road_line(geometry, geometry, double precision, double precision, boolean)
 CREATE FUNCTION road_graph.locate_point_on_road_line(_line geometry, _point geometry, _min_location double precision DEFAULT 0, _max_location double precision DEFAULT 1, _last_passage boolean DEFAULT false) RETURNS double precision
     LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE
@@ -9266,6 +9339,20 @@ BEGIN
     FROM jsonb_array_elements(Coalesce(impacts, '[]'::jsonb)) AS i
     ;
 
+    -- Delete the production nodes without edge located exactly at the same place as a node of the editing session.
+    -- They have not been copied into the editing session, since only the nodes of the edges are copied,
+    -- and the node of the editing session could not be inserted (unique geometry)
+    DELETE FROM "road_graph".nodes AS t
+    USING road_graph_editing.nodes AS s
+    WHERE t.geom = s.geom
+    AND t.id != s.id
+    AND NOT EXISTS (
+        SELECT 1
+        FROM "road_graph".edges AS e
+        WHERE e.start_node = t.id OR e.end_node = t.id
+    )
+    ;
+
     -- Create SQL to run for each edited data
     FOR sql_record IN
         SELECT
@@ -9345,7 +9432,9 @@ $$;
 
 
 -- FUNCTION merge_editing_session_data(_editing_session_id integer)
-COMMENT ON FUNCTION road_graph.merge_editing_session_data(_editing_session_id integer) IS 'Copy data from the given editing session into the road_graph schema.';
+COMMENT ON FUNCTION road_graph.merge_editing_session_data(_editing_session_id integer) IS 'Copy data from the given editing session into the road_graph schema.
+
+The production nodes without edge located at the same place as a node of the editing session are replaced by this node.';
 
 
 -- merge_table_linestring_features(text, text, integer, integer)
@@ -9658,7 +9747,9 @@ BEGIN
         FROM road_graph.edges AS e
         WHERE e.id NOT IN (edge_a.id, edge_b.id)
         AND node_id IN (e.start_node, e.end_node)
-    );
+    )
+    -- or by roads which have not been copied into the editing session
+    OR road_graph.is_node_used_by_other_roads(node_id);
     IF is_node_kept THEN
         UPDATE road_graph.edges AS e
         SET no_intersection_cutting = True

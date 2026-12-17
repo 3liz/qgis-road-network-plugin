@@ -26,6 +26,11 @@ The status becomes `cloned`.
 
 ![Clone data to editing session](../media/user-guide/qgis_clone_data_to_editing_session.gif)
 
+!!! note
+    Only the **roads crossing the polygon** are copied, with all their edges. Outside the polygon, a node of these roads
+    can also be used by roads which have not been copied: it is then **kept**, and cannot be deleted.
+    To edit such a crossroads, draw a polygon which contains it.
+
 ### Edit the data
 
 The **editing** is made with the **QGIS tools**: forms, topological editing, etc.

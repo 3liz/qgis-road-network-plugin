@@ -12,6 +12,11 @@
 * **References**: exact references at the end of the edges of the roundabouts
 * **Graph checks**: faster check G06
 
+### Fixed
+
+* **Editing session**: foreign key error on the nodes when merging the data
+* **Editing session**: a node used by roads outside the polygon cannot be deleted anymore
+
 ## 0.9.1 - 2026-12-04
 
 ### Summary

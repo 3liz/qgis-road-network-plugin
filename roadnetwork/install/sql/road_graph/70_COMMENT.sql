@@ -131,6 +131,8 @@ COMMENT ON FUNCTION road_graph.before_editing_sessions_update() IS 'Prevent from
 -- FUNCTION before_node_delete()
 COMMENT ON FUNCTION road_graph.before_node_delete() IS 'When a node is deleted, we update all the edges linked to it to keep the graph consistent.
 We also merge edges if the deleted node was between two edges.
+A node used by roads which have not been copied into the editing session is kept (see is_node_used_by_other_roads):
+an exception is raised if the user deletes it.
 ';
 
 
@@ -389,7 +391,10 @@ COMMENT ON FUNCTION road_graph.copy_data_to_editing_session(_editing_session_id 
 
 
 -- FUNCTION create_queries_from_editing_session(_editing_session_id integer)
-COMMENT ON FUNCTION road_graph.create_queries_from_editing_session(_editing_session_id integer) IS 'Build SQL queries to run from the editing_sessions.logged_ids column content for the given editing session';
+COMMENT ON FUNCTION road_graph.create_queries_from_editing_session(_editing_session_id integer) IS 'Build SQL queries to run from the editing_sessions.logged_ids column content for the given editing session.
+
+For each table, the objects are deleted, then updated, then inserted.
+The nodes used by edges which have not been copied into the editing session are not deleted.';
 
 
 -- FUNCTION drop_editing_session(_editing_session_id integer)
@@ -769,6 +774,16 @@ This function does nothing if no node is found at the exact top position of the 
 COMMENT ON FUNCTION road_graph.import_data_from_template_tables(_source_schema text, _source_edges_table text, _source_markers_table text) IS 'Import data from the given schema and edges & markers source tables';
 
 
+-- FUNCTION is_node_used_by_other_roads(_node_id integer)
+COMMENT ON FUNCTION road_graph.is_node_used_by_other_roads(_node_id integer) IS 'Check if the given node is used, in the production schema, by edges which have not been copied into the editing session.
+
+Only the roads crossing the polygon of the editing session are copied. Outside this polygon, the nodes of these roads
+can also be used by other roads, which are not visible in the editing schema: these nodes must not be deleted,
+and the edges around them must not be merged.
+
+It returns True if such an edge exists. It always returns False in the production schema.';
+
+
 -- FUNCTION locate_point_on_road_line(_line geometry, _point geometry, _min_location double precision, _max_location double precision, _last_passage boolean)
 COMMENT ON FUNCTION road_graph.locate_point_on_road_line(_line geometry, _point geometry, _min_location double precision, _max_location double precision, _last_passage boolean) IS 'Locate a point along a part of a linestring, between the two given locations (fractions of its length).
 
@@ -790,7 +805,9 @@ in the session variable ''road.graph.merge.edges.useless.node'' for further use 
 
 
 -- FUNCTION merge_editing_session_data(_editing_session_id integer)
-COMMENT ON FUNCTION road_graph.merge_editing_session_data(_editing_session_id integer) IS 'Copy data from the given editing session into the road_graph schema.';
+COMMENT ON FUNCTION road_graph.merge_editing_session_data(_editing_session_id integer) IS 'Copy data from the given editing session into the road_graph schema.
+
+The production nodes without edge located at the same place as a node of the editing session are replaced by this node.';
 
 
 -- FUNCTION merge_table_linestring_features(_schema_name text, _table_name text, _feature_id_a integer, _feature_id_b integer)

@@ -6427,3 +6427,149 @@ def test_relink_road_ending_on_itself(rollback_db_connection: psycopg.Connection
         (tail_id, last_id, 100, 300, 300),
         (first_id, None, 300, 500, 500),
     ]
+
+
+def create_test_editing_session(cursor: psycopg.Cursor, wkt: str) -> int:
+    """Create an editing session around a point, and copy the production data into the editing schema.
+
+    :param cursor: The database cursor
+    :param wkt: The WKT geometry of the point: the polygon is a circle of 100 m around it
+    :return: The id of the editing session
+    """
+    cursor.execute(
+        """
+        INSERT INTO road_graph.editing_sessions (label, author, unique_code, geom)
+        VALUES ('Merge', 'test', 'test_merge', ST_Buffer(ST_GeomFromText(%s, 2154), 100))
+        RETURNING id
+        """,
+        (wkt,),
+    )
+    session_id = fetch_one(cursor)[0]
+    cursor.execute("SELECT road_graph.copy_data_to_editing_session(%s)", (session_id,))
+    return session_id
+
+
+@pytest.mark.parametrize("logged", [False, True])
+def test_merge_keeps_nodes_used_by_other_roads(rollback_db_connection: psycopg.Connection, logged: bool):
+    """Delete edges whose end node, outside the editing session polygon, is also used by a road
+    which has not been copied: the node is kept, and the session can be merged.
+    The changes are rolled back at the end of the test.
+
+    :param logged: If the deletion of the node has already been logged in the editing session,
+        as it was done before the version 0.10
+    """
+    cursor = rollback_db_connection.cursor()
+
+    # The roads MAIN and SIDE start in the polygon and share the node (1000, 0) with the road OTHER
+    main_ids = create_test_road(
+        cursor, "TEST_MAIN", ["LINESTRING(0 0, 1000 0)", "LINESTRING(1000 0, 2000 0)"]
+    )
+    (side_id,) = create_test_road(cursor, "TEST_SIDE", ["LINESTRING(0 50, 1000 0)"])
+    other_ids = create_test_road(
+        cursor, "TEST_OTHER", ["LINESTRING(1000 -500, 1000 0)", "LINESTRING(1000 0, 1000 500)"]
+    )
+    cursor.execute("SELECT end_node FROM road_graph.edges WHERE id = %s", (main_ids[0],))
+    node_id = fetch_one(cursor)[0]
+    session_id = create_test_editing_session(cursor, "POINT(0 0)")
+    cursor.execute("SELECT array_agg(road_code ORDER BY road_code) FROM road_graph_editing.roads")
+    assert fetch_one(cursor)[0] == ["TEST_MAIN", "TEST_SIDE"]
+
+    # The two edges of the road MAIN are not merged when the road SIDE is deleted
+    cursor.execute("DELETE FROM road_graph_editing.edges WHERE id = %s", (side_id,))
+    cursor.execute("SELECT array_agg(id ORDER BY id) FROM road_graph_editing.edges")
+    assert fetch_one(cursor)[0] == main_ids
+
+    # The node cannot be deleted by the user
+    cursor.execute("SAVEPOINT before_error")
+    with pytest.raises(psycopg.errors.RaiseException, match="used by roads outside"):
+        cursor.execute("DELETE FROM road_graph_editing.nodes WHERE id = %s", (node_id,))
+    cursor.execute("ROLLBACK TO SAVEPOINT before_error")
+
+    # The node is kept when its last edges are deleted
+    cursor.execute("DELETE FROM road_graph_editing.edges WHERE id = ANY(%s)", (main_ids,))
+    cursor.execute("SELECT array_agg(id) FROM road_graph_editing.nodes")
+    assert fetch_one(cursor)[0] == [node_id]
+    if logged:
+        cursor.execute(
+            """
+            UPDATE road_graph.editing_sessions
+            SET logged_ids = jsonb_set(logged_ids, ARRAY['nodes', %s], '"D"')
+            WHERE id = %s
+            """,
+            (str(node_id), session_id),
+        )
+
+    # Merge: only the node used by the other road remains
+    cursor.execute("SELECT road_graph.merge_editing_session_data(%s)", (session_id,))
+    cursor.execute(
+        "SELECT count(*) FROM road_graph.edges WHERE id = ANY(%s)",
+        ([*main_ids, side_id],),
+    )
+    assert fetch_one(cursor)[0] == 0
+    cursor.execute("SELECT end_node FROM road_graph.edges WHERE id = %s", (other_ids[0],))
+    assert fetch_one(cursor)[0] == node_id
+    cursor.execute("""
+        SELECT array_agg(ST_AsText(geom) ORDER BY ST_Y(geom))
+        FROM road_graph.nodes
+        WHERE ST_DWithin(geom, ST_SetSRID(ST_Point(0, 0), 2154), 3000)
+    """)
+    assert fetch_one(cursor)[0] == ["POINT(1000 -500)", "POINT(1000 0)", "POINT(1000 500)"]
+
+
+def test_merge_two_edges_keeps_node_used_by_other_roads(rollback_db_connection: psycopg.Connection):
+    """Merge two edges at a node also used by a road which has not been copied into the editing session:
+    the node is kept, and the merged edge is marked as not to be cut at the intersections.
+    The changes are rolled back at the end of the test."""
+    cursor = rollback_db_connection.cursor()
+
+    main_ids = create_test_road(
+        cursor, "TEST_MAIN", ["LINESTRING(0 0, 1000 0)", "LINESTRING(1000 0, 2000 0)"]
+    )
+    create_test_road(cursor, "TEST_OTHER", ["LINESTRING(1000 0, 1000 500)"])
+    cursor.execute("SELECT end_node FROM road_graph.edges WHERE id = %s", (main_ids[0],))
+    node_id = fetch_one(cursor)[0]
+    session_id = create_test_editing_session(cursor, "POINT(0 0)")
+
+    cursor.execute("SELECT road_graph_editing.merge_two_edges(%s, %s)", main_ids)
+    cursor.execute("SELECT road_graph.merge_editing_session_data(%s)", (session_id,))
+    cursor.execute(
+        """
+        SELECT id, no_intersection_cutting, ST_Length(geom)
+        FROM road_graph.edges
+        WHERE road_code = 'TEST_MAIN'
+        """
+    )
+    assert cursor.fetchall() == [(main_ids[0], True, 2000)]
+    cursor.execute("SELECT count(*) FROM road_graph.nodes WHERE id = %s", (node_id,))
+    assert fetch_one(cursor)[0] == 1
+
+
+def test_merge_replaces_production_node_without_edge(rollback_db_connection: psycopg.Connection):
+    """A production node without edge is not copied into the editing session:
+    it must not prevent the creation of a node at the same place, for example by a roundabout.
+    The changes are rolled back at the end of the test."""
+    cursor = rollback_db_connection.cursor()
+
+    create_test_road(cursor, "TEST_MAIN", ["LINESTRING(0 0, 1000 0)"])
+    cursor.execute("""
+        INSERT INTO road_graph.nodes (geom)
+        VALUES (ST_SetSRID(ST_Point(0, 50), 2154))
+        RETURNING id
+    """)
+    orphan_id = fetch_one(cursor)[0]
+    session_id = create_test_editing_session(cursor, "POINT(0 0)")
+
+    # New edge ending at the place of the production node
+    cursor.execute("""
+        INSERT INTO road_graph_editing.edges (road_code, geom)
+        VALUES ('TEST_MAIN', ST_GeomFromText('LINESTRING(0 50, 0 0)', 2154))
+        RETURNING id, start_node
+    """)
+    edge_id, node_id = fetch_one(cursor)
+    assert node_id != orphan_id
+
+    cursor.execute("SELECT road_graph.merge_editing_session_data(%s)", (session_id,))
+    cursor.execute("SELECT start_node FROM road_graph.edges WHERE id = %s", (edge_id,))
+    assert fetch_one(cursor)[0] == node_id
+    cursor.execute("SELECT array_agg(id) FROM road_graph.nodes WHERE id IN (%s, %s)", (orphan_id, node_id))
+    assert fetch_one(cursor)[0] == [node_id]
