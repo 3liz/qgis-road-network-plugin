@@ -18,6 +18,7 @@
 * **Editing session**: a node used by roads outside the polygon cannot be deleted anymore
 * **References**: the offset is no longer ignored at the markers located at the end of an edge,
   and the point at the end of a road is no longer an error
+* **References**: stable abscissa for a point located on a marker, for example at an intersection
 
 ## 0.9.1 - 2026-12-04
 

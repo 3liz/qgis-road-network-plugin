@@ -1495,6 +1495,7 @@ DECLARE
     _min_location double precision;
     _max_location double precision;
     _point_location double precision;
+    _tolerance double precision;
     _previous_marker record;
     _point_is_between_edges boolean;
     _closest_edge_at_5m record;
@@ -1560,6 +1561,10 @@ BEGIN
         _min_location, _max_location, _last_passage
     );
 
+    -- A marker less than 1 cm after the point is considered as reached: without this tolerance, the references
+    -- of a point located on a marker would depend on the rounding of its coordinates
+    _tolerance = 0.01 / GREATEST(ST_Length(_road_info.simple_linestring), 0.01);
+
     -- Get the previous marker
     -- which is the one with the location just before the _point location
     -- We also compute the linestring from the marker to the end of the road
@@ -1570,7 +1575,7 @@ BEGIN
         -- Linestring (with no gaps) between the marker and the point
         ST_LineSubstring(
             _road_info.simple_linestring,
-            (_road_info.marker_locations->>(m.id::text))::float8,
+            LEAST((_road_info.marker_locations->>(m.id::text))::float8, _point_location),
             _point_location
         ) AS road_linestring_from_marker_to_point,
         -- Linestring (with no gaps) between the start of the road and the point
@@ -1593,7 +1598,7 @@ BEGIN
     WHERE True
     -- Only the markers of the road
     AND m.road_code = _road_code
-    AND (_road_info.marker_locations->>(m.id::text))::float8 <= _point_location
+    AND (_road_info.marker_locations->>(m.id::text))::float8 <= _point_location + _tolerance
     ORDER BY (_road_info.marker_locations->>(m.id::text))::float8 DESC
     LIMIT 1
     ;

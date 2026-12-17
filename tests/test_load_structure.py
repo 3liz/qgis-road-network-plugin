@@ -1917,6 +1917,36 @@ def test_get_reference_from_point():
     assert result == ["D613", 72, 613.0]
 
 
+def test_get_reference_from_point_on_markers(rollback_db_connection: psycopg.Connection):
+    """The references of a point located on a marker do not depend on the rounding of its coordinates.
+
+    The abscissas of the markers are rounded to the meter. The distance measured from the previous marker
+    is different, and was returned when the point was a few micrometers before the marker.
+    """
+    sql = """
+    SELECT DISTINCT
+        m.road_code, m.code, m.abscissa::real,
+        r.refs->>'road_code', (r.refs->>'marker_code')::integer, (r.refs->>'abscissa')::real
+    FROM road_graph.markers AS m
+    CROSS JOIN (VALUES (0, 0), (1e-5, 1e-5), (-1e-5, -1e-5), (1e-5, -1e-5), (-1e-5, 1e-5)) AS d(x, y)
+    CROSS JOIN LATERAL road_graph.get_reference_from_point(
+        ST_Translate(m.geom, d.x, d.y), m.road_code
+    ) AS r(refs)
+    WHERE m.road_code = 'D613'
+    -- Only the markers located on the road
+    AND EXISTS (
+        SELECT 1 FROM road_graph.edges AS e
+        WHERE e.road_code = m.road_code AND ST_DWithin(e.geom, m.geom, 0.001)
+    )
+    """
+    with rollback_db_connection.cursor() as cursor:
+        cursor.execute(sql)
+        rows = cursor.fetchall()
+        assert len(rows) > 10
+        for row in rows:
+            assert row[3:] == row[:3]
+
+
 def test_get_road_point_from_reference():
     """Test the function get_road_point_from_reference which returns a point geometry"""
 
