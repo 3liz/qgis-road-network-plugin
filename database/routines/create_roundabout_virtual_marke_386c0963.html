@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <title>gis.road_graph</title>
+        <!-- Tell the browser to be responsive to screen width -->
+        <meta content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" name="viewport">
+        <link rel="icon" type="image/png" sizes="16x16" href="../favicon.png">
+        <!-- Bootstrap 3.3.5 -->
+        <link rel="stylesheet" href="../bower/admin-lte/bootstrap/css/bootstrap.min.css">
+        <!-- Font Awesome -->
+        <link rel="stylesheet" href="../bower/font-awesome/css/font-awesome.min.css">
+        <!-- Ionicons -->
+        <link rel="stylesheet" href="../bower/ionicons/css/ionicons.min.css">
+        <!-- DataTables -->
+        <link rel="stylesheet" href="../bower/datatables.net-bs/css/dataTables.bootstrap.min.css">
+        <link rel="stylesheet" href="../bower/datatables.net-buttons-bs/css/buttons.bootstrap.min.css">
+        <!-- Code Mirror -->
+        <link rel="stylesheet" href="../bower/codemirror/codemirror.css">
+        <!-- Fonts -->
+        <link href='../fonts/indieflower/indie-flower.css' rel='stylesheet' type='text/css'>
+        <link href='../fonts/source-sans-pro/source-sans-pro.css' rel='stylesheet' type='text/css'>
+
+        <!-- Theme style -->
+        <link rel="stylesheet" href="../bower/admin-lte/dist/css/AdminLTE.min.css">
+        <!-- Salvattore -->
+        <link rel="stylesheet" href="../bower/salvattore/salvattore.css">
+        <!-- AdminLTE Skins. Choose a skin from the css/skins
+           folder instead of downloading all of them to reduce the load. -->
+        <link rel="stylesheet" href="../bower/admin-lte/dist/css/skins/_all-skins.min.css">
+        <!-- SchemaSpy -->
+        <link rel="stylesheet" href="../schemaSpy.css">
+
+        <!-- HTML5 Shim and Respond.js IE8 support of HTML5 elements and media queries -->
+        <!-- WARNING: Respond.js doesn't work if you view the page via file:// -->
+        <!--[if lt IE 9]>
+        <script src="../bower/html5shiv/html5shiv.min.js"></script>
+        <script src="../bower/respond/respond.min.js"></script>
+        <![endif]-->
+    </head>
+    <!-- ADD THE CLASS layout-top-nav TO REMOVE THE SIDEBAR. -->
+    <body class="hold-transition skin-blue layout-top-nav">
+        <div class="wrapper">
+            <header class="main-header">
+                <nav class="navbar navbar-static-top">
+                    <div class="container">
+                        <div class="navbar-header">
+                            <a href="../index.html" class="navbar-brand"><b>gis</b></a><span class="navbar-brand" style="padding-left: 0">.road_graph</span>
+                            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#navbar-collapse"><i class="fa fa-bars"></i></button>
+                        </div>
+
+                        <!-- Collect the nav links, forms, and other content for toggling -->
+                        <div class="collapse navbar-collapse pull-left" id="navbar-collapse">
+                            <ul class="nav navbar-nav">
+                                <li><a href="../index.html">Tables <span class="sr-only">(current)</span></a></li>
+                                <li><a href="../columns.html" title="All of the columns in the schema">Columns</a></li>
+                                <li><a href="../constraints.html" title="Useful for diagnosing error messages that just give constraint name or number">Constraints</a></li>
+                                <li><a href="../relationships.html" title="Diagram of table relationships">Relationships</a></li>
+                                <li><a href="../orphans.html" title="View of tables with neither parents nor children">Orphan&nbsp;Tables</a></li>
+                                <li><a href="../anomalies.html" title="Things that might not be quite right">Anomalies</a></li>
+                                <li><a href="../routines.html" title="Procedures and functions">Routines</a></li>
+                            </ul>
+                        </div>
+                        <!-- /.navbar-collapse -->
+                        <!-- Navbar Right Menu -->
+                    </div>
+                    <!-- /.container-fluid -->
+                </nav>
+            </header>
+            <!-- Main content -->
+            <!-- Full Width Column -->
+            <div class="content-wrapper">
+                <!-- Content Header (Page header) -->
+                <section class="content-header">
+                    <h1>create_roundabout_virtual_markers(_roundabout_code text, _road_code text DEFAULT NULL::text)</h1><br />
+                    <div class="box box-primary">
+                        <div class="box-header with-border">
+                            <i class="fa fa-file-text-o"></i>
+                            <h3 id="Description" class="box-title">Description</h3>
+                            <div class="box-tools pull-right">
+                                <button type="button" class="btn btn-box-tool" data-widget="collapse"><i class="fa fa-minus"></i></button>
+                                <button type="button" class="btn btn-box-tool" data-widget="remove"><i class="fa fa-times"></i></button>
+                            </div>
+                        </div>
+                        <!-- /.box-header -->
+                        <div class="box-body clearfix">
+                            <p><p>Create a virtual marker at the exit of each road crossing the given roundabout, to keep the abscissas the road had before the roundabout. If _road_code is given, only this road is processed.</p>
+<p>When a roundabout is created on a crossing, the edges inside its circle are deleted: the length of the road inside the roundabout is lost, and the abscissas change between the roundabout and the next marker. The virtual marker is created at the start node of the edge leaving the roundabout, with the code of the marker of the entry and the abscissa of the entry plus the straight line distance between the entry and the exit. If a marker of the road is between the entry and the exit, for example inside the circle, the abscissa continues from this marker, located along the straight line between the entry and the exit. The cumulative lengths do not change.</p>
+<p>Several roundabouts between two markers of a road must be processed from upstream to downstream: use create_all_roundabouts_virtual_markers to process several roundabouts.</p>
+<p>It returns a line per crossing road: the references of the entry and the exit before the change, the straight line distance, the created marker and the status:</p>
+<ul>
+<li>created: the virtual marker has been created,</li>
+<li>unchanged: the exit already has the expected reference, for example a marker at the exit, or a virtual marker already created,</li>
+<li>no_reference: the entry or the exit has no reference,</li>
+<li>wrong_order: the exit reference is before the entry reference,</li>
+<li>duplicate: a marker with the same code and abscissa already exists for this road.</li>
+</ul></p>
+                        </div>
+                        <!-- /.box-body -->
+                    </div>
+                </section>
+                <!-- Main content -->
+                <section class="content">
+                    <div class="box box-primary">
+                        <div class="box-header with-border">
+                            <span class="glyphicon glyphicon-list-alt" aria-hidden="true"></span>
+                            <h3 id="Columns" class="box-title">Parameters</h3>
+                            <div class="box-tools pull-right">
+                                <button type="button" class="btn btn-box-tool" data-widget="collapse"><i class="fa fa-minus"></i></button>
+                                <button type="button" class="btn btn-box-tool" data-widget="remove"><i class="fa fa-times"></i></button>
+                            </div>
+                        </div>
+                        <div class="box-body">
+                            <table id="standard_table" class="table table-bordered table-striped dataTable" role="grid">
+                                <thead align='left'>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Type</th>
+                                    <th>Mode</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr>
+                                    <td>_roundabout_code</td>
+                                    <td>text</td>
+                                    <td>IN</td>
+                                </tr>
+                                <tr>
+                                    <td>_road_code</td>
+                                    <td>text</td>
+                                    <td>IN</td>
+                                </tr>
+                                <tr>
+                                    <td>roundabout_code</td>
+                                    <td>text</td>
+                                    <td>TABLE</td>
+                                </tr>
+                                <tr>
+                                    <td>road_code</td>
+                                    <td>text</td>
+                                    <td>TABLE</td>
+                                </tr>
+                                <tr>
+                                    <td>entry_marker</td>
+                                    <td>integer</td>
+                                    <td>TABLE</td>
+                                </tr>
+                                <tr>
+                                    <td>entry_abscissa</td>
+                                    <td>real</td>
+                                    <td>TABLE</td>
+                                </tr>
+                                <tr>
+                                    <td>exit_marker</td>
+                                    <td>integer</td>
+                                    <td>TABLE</td>
+                                </tr>
+                                <tr>
+                                    <td>exit_abscissa</td>
+                                    <td>real</td>
+                                    <td>TABLE</td>
+                                </tr>
+                                <tr>
+                                    <td>length</td>
+                                    <td>real</td>
+                                    <td>TABLE</td>
+                                </tr>
+                                <tr>
+                                    <td>marker_id</td>
+                                    <td>integer</td>
+                                    <td>TABLE</td>
+                                </tr>
+                                <tr>
+                                    <td>marker_code</td>
+                                    <td>integer</td>
+                                    <td>TABLE</td>
+                                </tr>
+                                <tr>
+                                    <td>marker_abscissa</td>
+                                    <td>real</td>
+                                    <td>TABLE</td>
+                                </tr>
+                                <tr>
+                                    <td>status</td>
+                                    <td>text</td>
+                                    <td>TABLE</td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="box box-primary">
+                        <div class="box-header with-border">
+                            <i class="fa fa-file-code-o"></i>
+                            <h3 id="RoutineDefinition" class="box-title">Definition</h3>
+                            <div class="box-tools pull-right">
+                                <button type="button" class="btn btn-box-tool" data-widget="collapse"><i class="fa fa-minus"></i></button>
+                                <button type="button" class="btn btn-box-tool" data-widget="remove"><i class="fa fa-times"></i></button>
+                            </div>
+                        </div>
+                        <div class="box-body">
+                            <textarea id="sql-script-codemirror" name="sql-script-codemirror" rows="" style="display: none;">DECLARE&#10;    -- Tolerance to compare two references&#10;    reference_tolerance real &#61; 0.05;&#10;    -- Distance under which a marker is at the exit,&#10;    -- or the exit already has the expected abscissa&#10;    exit_tolerance real &#61; 1.0;&#10;    crossing record;&#10;    entry_edge record;&#10;    exit_edge record;&#10;    gap_marker record;&#10;    entry_point geometry;&#10;    exit_point geometry;&#10;    new_marker_code integer;&#10;    new_marker_abscissa real;&#10;    new_marker_id integer;&#10;BEGIN&#10;    -- The roundabout must exist&#10;    IF NOT EXISTS (&#10;        SELECT 1&#10;        FROM road_graph.roads AS r&#10;        WHERE r.road_code &#61; _roundabout_code&#10;        AND r.road_type &#61; &#39;roundabout&#39;&#10;    ) THEN&#10;        RAISE EXCEPTION &#39;The road % is not a roundabout&#39;, _roundabout_code;&#10;    END IF;&#10;&#10;    -- Crossings of the roundabout, in the order of the roads.&#10;    -- The references of the edges are read again at each crossing:&#10;    -- they are calculated again by the trigger of the marker created at the previous crossing&#10;    FOR crossing IN&#10;        SELECT c.*&#10;        FROM road_graph.get_roundabout_crossings(ARRAY[_roundabout_code]) AS c&#10;        WHERE _road_code IS NULL OR c.road_code &#61; _road_code&#10;    LOOP&#10;        SELECT e.* INTO entry_edge FROM road_graph.edges AS e WHERE e.id &#61; crossing.entry_edge_id;&#10;        SELECT e.* INTO exit_edge FROM road_graph.edges AS e WHERE e.id &#61; crossing.exit_edge_id;&#10;        entry_point &#61; ST_EndPoint(entry_edge.geom);&#10;        exit_point &#61; ST_StartPoint(exit_edge.geom);&#10;&#10;        roundabout_code &#61; _roundabout_code;&#10;        road_code &#61; crossing.road_code;&#10;        entry_marker &#61; entry_edge.end_marker;&#10;        entry_abscissa &#61; entry_edge.end_abscissa;&#10;        exit_marker &#61; exit_edge.start_marker;&#10;        exit_abscissa &#61; exit_edge.start_abscissa;&#10;        -- Length of the road inside the roundabout: straight line between the entry and the exit&#10;        length &#61; round(ST_Distance(entry_point, exit_point)::numeric, 2)::real;&#10;        marker_id &#61; NULL;&#10;        marker_code &#61; NULL;&#10;        marker_abscissa &#61; NULL;&#10;        new_marker_code &#61; NULL;&#10;&#10;        IF entry_marker IS NULL OR exit_marker IS NULL THEN&#10;            -- The entry or the exit has no reference&#10;            status &#61; &#39;no_reference&#39;;&#10;        ELSIF EXISTS (&#10;            SELECT 1&#10;            FROM road_graph.markers AS m&#10;            WHERE m.road_code &#61; crossing.road_code&#10;            AND ST_DWithin(m.geom, exit_point, exit_tolerance)&#10;        ) THEN&#10;            -- A marker of the road is already at the exit, real or virtual: it is kept&#10;            status &#61; &#39;marker_at_exit&#39;;&#10;        ELSIF exit_marker &#61; entry_marker AND abs(exit_abscissa - entry_abscissa) &lt;&#61; reference_tolerance THEN&#10;            -- No marker between the entry and the exit: the abscissa continues from the entry&#10;            new_marker_code &#61; entry_marker;&#10;            new_marker_abscissa &#61; entry_abscissa + length;&#10;        ELSIF exit_marker &lt; entry_marker&#10;            OR (exit_marker &#61; entry_marker AND exit_abscissa &lt; entry_abscissa)&#10;        THEN&#10;            -- The exit reference is before the entry reference&#10;            status &#61; &#39;wrong_order&#39;;&#10;        ELSE&#10;            -- A marker of the road is between the entry and the exit, for example inside the circle:&#10;            -- it gives the exit reference. The abscissa continues from this marker,&#10;            -- located along the straight line between the entry and the exit&#10;            SELECT m.code, m.abscissa, m.geom&#10;            INTO gap_marker&#10;            FROM road_graph.markers AS m&#10;            WHERE m.road_code &#61; crossing.road_code&#10;            AND m.code &#61; exit_marker&#10;            AND m.abscissa &lt;&#61; exit_abscissa + reference_tolerance&#10;            ORDER BY m.abscissa DESC&#10;            LIMIT 1&#10;            ;&#10;            IF gap_marker.code IS NULL THEN&#10;                status &#61; &#39;no_reference&#39;;&#10;            ELSE&#10;                new_marker_code &#61; gap_marker.code;&#10;                new_marker_abscissa &#61; gap_marker.abscissa&#10;                    + length * (1 - ST_LineLocatePoint(ST_MakeLine(entry_point, exit_point), gap_marker.geom));&#10;            END IF;&#10;        END IF;&#10;&#10;        IF new_marker_code IS NOT NULL THEN&#10;            new_marker_abscissa &#61; round(new_marker_abscissa::numeric, 2)::real;&#10;            marker_code &#61; new_marker_code;&#10;            marker_abscissa &#61; new_marker_abscissa;&#10;            IF exit_marker &#61; new_marker_code AND abs(exit_abscissa - new_marker_abscissa) &lt;&#61; exit_tolerance THEN&#10;                -- The exit already has the expected reference:&#10;                -- marker at the exit, or virtual marker already created&#10;                status &#61; &#39;unchanged&#39;;&#10;            ELSE&#10;                -- Create the virtual marker at the exit:&#10;                -- its trigger calculates again the references of the road&#10;                new_marker_id &#61; NULL;&#10;                INSERT INTO road_graph.markers (road_code, code, abscissa, is_virtual, geom)&#10;                VALUES (crossing.road_code, new_marker_code, new_marker_abscissa, True, exit_point)&#10;                ON CONFLICT DO NOTHING&#10;                RETURNING id INTO new_marker_id&#10;                ;&#10;                marker_id &#61; new_marker_id;&#10;                status &#61; CASE WHEN new_marker_id IS NULL THEN &#39;duplicate&#39; ELSE &#39;created&#39; END;&#10;            END IF;&#10;        END IF;&#10;&#10;        RETURN NEXT;&#10;    END LOOP;&#10;&#10;    RETURN;&#10;END;</textarea>
+                        </div>
+                    </div>
+                </section>
+            </div>
+            <!-- /.content-wrapper -->
+            <footer class="main-footer">
+                <div>
+                    <div class="pull-right hidden-xs">
+                        <a href="https://github.com/schemaspy/schemaspy" title="GitHub for SchemaSpy"><i class="fa fa-github-square fa-2x"></i></a>
+                        <a href="http://stackoverflow.com/questions/tagged/schemaspy" title="StackOverflow for SchemaSpy"><i class="fa fa-stack-overflow fa-2x"></i></a>
+                    </div>
+                    <strong>Generated by <a href="http://schemaspy.org/" class="logo-text"><i class="fa fa-database"></i> SchemaSpy 7.0.2</a></strong>
+                </div>
+                <!-- /.container -->
+            </footer>
+        </div>
+        <!-- ./wrapper -->
+
+        <!-- jQuery 2.2.3 -->
+        <script src="../bower/admin-lte/plugins/jQuery/jquery-2.2.3.min.js"></script>
+        <script src="../bower/admin-lte/plugins/jQueryUI/jquery-ui.min.js"></script>
+        <!-- Bootstrap 3.3.5 -->
+        <script src="../bower/admin-lte/bootstrap/js/bootstrap.min.js"></script>
+        <!-- DataTables -->
+        <script src="../bower/datatables.net/jquery.dataTables.min.js"></script>
+        <script src="../bower/datatables.net-bs/js/dataTables.bootstrap.min.js"></script>
+        <script src="../bower/datatables.net-buttons/dataTables.buttons.min.js"></script>
+        <script src="../bower/datatables.net-buttons-bs/js/buttons.bootstrap.min.js"></script>
+        <script src="../bower/datatables.net-buttons/buttons.html5.min.js"></script>
+        <script src="../bower/datatables.net-buttons/buttons.print.min.js"></script>
+        <script src="../bower/datatables.net-buttons/buttons.colVis.min.js"></script>
+        <!-- SheetJS -->
+        <script src="../bower/js-xlsx/xlsx.full.min.js"></script>
+        <!-- pdfmake -->
+        <script src="../bower/pdfmake/pdfmake.min.js"></script>
+        <script src="../bower/pdfmake/vfs_fonts.js"></script>
+        <!-- SlimScroll -->
+        <script src="../bower/admin-lte/plugins/slimScroll/jquery.slimscroll.min.js"></script>
+        <!-- FastClick -->
+        <script src="../bower/admin-lte/plugins/fastclick/fastclick.js"></script>
+        <!-- Salvattore -->
+        <script src="../bower/salvattore/salvattore.min.js"></script>
+        <!-- AnchorJS -->
+        <script src="../bower/anchor-js/anchor.min.js"></script>
+        <!-- CodeMirror -->
+        <script src="../bower/codemirror/codemirror.js"></script>
+        <script src="../bower/codemirror/sql.js"></script>
+        <!-- AdminLTE App -->
+        <script src="../bower/admin-lte/dist/js/app.min.js"></script>
+        <script src="routine.js"></script>
+        <script src="../schemaSpy.js"></script>
+    </body>
+</html>

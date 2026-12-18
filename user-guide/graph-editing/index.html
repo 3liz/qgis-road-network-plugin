@@ -929,6 +929,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Create a roundabout">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#keep-the-abscissas-after-the-roundabout" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Keep the abscissas after the roundabout
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1511,6 +1528,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Create a roundabout">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#keep-the-abscissas-after-the-roundabout" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Keep the abscissas after the roundabout
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1729,6 +1763,28 @@ It fails with an error if the circle is not connected to any road: the edges cro
 must not be marked as not connected (see <a href="#edges-which-must-not-be-cut">Edges which must not be cut</a>),
 otherwise they are not cut by the circle. Uncheck their field <code>no_intersection_cutting</code> and draw the circle again.
 You may have to refresh the map canvas to see the changes.</p>
+<h3 id="keep-the-abscissas-after-the-roundabout">Keep the abscissas after the roundabout<a class="headerlink" href="#keep-the-abscissas-after-the-roundabout" title="Permanent link">#</a></h3>
+<p>The edges inside the circle are deleted: the length of the crossing roads inside the roundabout is lost,
+and their <strong>abscissas change</strong> between the roundabout and the next marker
+(see <a href="#impacts-of-the-modifications-on-the-references">Impacts of the modifications on the references</a>).</p>
+<p>A <strong>virtual marker</strong> created at the <strong>exit</strong> of the roundabout keeps the abscissas the road had before.
+Its abscissa is the abscissa of the entry plus the <strong>straight line distance</strong> between the entry and the exit.
+If a marker of the road is inside the circle, the abscissa of the exit continues from this marker.
+The <strong>cumulative distances</strong> do not change: they never count the parts of the road inside the roundabouts.</p>
+<p>These virtual markers are created by the database function <code>create_roundabout_virtual_markers</code>:</p>
+<ul>
+<li>
+<p>for the <strong>new roundabouts</strong>, automatically by the action <code>Finalize the roundabout</code>, if the setting
+  <code>road.graph.roundabout.virtual.markers</code> is <code>yes</code>. It is not set by default. A database administrator
+  can set it for all the users of the database, before they open the QGIS project:</p>
+<div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">ALTER</span><span class="w"> </span><span class="k">DATABASE</span><span class="w"> </span><span class="n">my_database</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">road</span><span class="p">.</span><span class="n">graph</span><span class="p">.</span><span class="n">roundabout</span><span class="p">.</span><span class="n">virtual</span><span class="p">.</span><span class="n">markers</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">&#39;yes&#39;</span><span class="p">;</span>
+</code></pre></div></td></tr></table></div>
+</li>
+<li>
+<p>for the <strong>existing roundabouts</strong>, with the SQL function <code>create_all_roundabouts_virtual_markers</code>
+  (see <a href="../../database-guide/functions/#roundabouts-virtual-markers-at-the-exits">Useful functions</a>).</p>
+</li>
+</ul>
 <h2 id="edges-which-must-not-be-cut">Edges which must not be cut<a class="headerlink" href="#edges-which-must-not-be-cut" title="Permanent link">#</a></h2>
 <p>By default, the database <strong>trigger functions</strong> keep the graph topology up to date while you edit:</p>
 <ul>

@@ -1066,6 +1066,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#roundabouts-virtual-markers-at-the-exits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Roundabouts: virtual markers at the exits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#gps-tracks-from-a-gpx-file-to-the-road-references" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1420,6 +1431,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#roundabouts-virtual-markers-at-the-exits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Roundabouts: virtual markers at the exits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#gps-tracks-from-a-gpx-file-to-the-road-references" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1676,6 +1698,68 @@ They are described in the page <a href="../../user-guide/managed-objects/">Manag
 </tr>
 </tbody>
 </table>
+<h2 id="roundabouts-virtual-markers-at-the-exits">Roundabouts: virtual markers at the exits<a class="headerlink" href="#roundabouts-virtual-markers-at-the-exits" title="Permanent link">#</a></h2>
+<p>When a roundabout is created on an existing crossing, the length of the crossing roads inside the circle is lost,
+and their abscissas change between the roundabout and the next marker. A <strong>virtual marker</strong> at the <strong>exit</strong>
+of the roundabout keeps the abscissas the road had before
+(see <a href="../../user-guide/graph-editing/#keep-the-abscissas-after-the-roundabout">Keep the abscissas after the roundabout</a>).</p>
+<table>
+<thead>
+<tr>
+<th>Function</th>
+<th>Usage</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>get_roundabout_crossings(_roundabout_codes)</code></td>
+<td>Roads crossing the given roundabouts (all of them if <code>NULL</code>), with the edges of the entry and the exit</td>
+</tr>
+<tr>
+<td><code>create_roundabout_virtual_markers(_roundabout_code, _road_code)</code></td>
+<td>Virtual markers at the exits of one roundabout, for all the crossing roads or only the given road</td>
+</tr>
+<tr>
+<td><code>create_all_roundabouts_virtual_markers(_roundabout_codes)</code></td>
+<td>Virtual markers at the exits of the given roundabouts (all of them if <code>NULL</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>Several roundabouts between two markers of a road must be processed <strong>from upstream to downstream</strong>:
+the abscissa of the entry of a roundabout depends on the virtual markers of the previous ones.
+The function <code>create_all_roundabouts_virtual_markers</code> processes them in the order of each road,
+whatever the order of the given list. Running it again does not create other markers.</p>
+<p>Run it in the schema of an <strong>editing session</strong> whose polygon covers the roundabouts,
+then merge the session: the managed objects are updated by the merge.</p>
+<div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1</span>
+<span class="normal">2</span>
+<span class="normal">3</span>
+<span class="normal">4</span>
+<span class="normal">5</span>
+<span class="normal">6</span>
+<span class="normal">7</span>
+<span class="normal">8</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="c1">-- Preview the result, without keeping the markers</span>
+<span class="k">BEGIN</span><span class="p">;</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">road_graph_editing</span><span class="p">.</span><span class="n">create_all_roundabouts_virtual_markers</span><span class="p">(</span><span class="k">NULL</span><span class="p">);</span>
+<span class="k">ROLLBACK</span><span class="p">;</span>
+
+<span class="c1">-- Create the markers for two roundabouts</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="n">road_code</span><span class="p">,</span><span class="w"> </span><span class="n">marker_code</span><span class="p">,</span><span class="w"> </span><span class="n">marker_abscissa</span><span class="p">,</span><span class="w"> </span><span class="n">status</span>
+<span class="k">FROM</span><span class="w"> </span><span class="n">road_graph_editing</span><span class="p">.</span><span class="n">create_all_roundabouts_virtual_markers</span><span class="p">(</span><span class="nb">ARRAY</span><span class="p">[</span><span class="s1">&#39;GIR_D40_D80&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;GIR_D613_D152-1&#39;</span><span class="p">]);</span>
+</code></pre></div></td></tr></table></div>
+<p>The functions return a line per road crossing a roundabout: the references of the entry and the exit before the change,
+the straight line distance between them (<code>length</code>), the created marker and the <code>status</code>:</p>
+<ul>
+<li><code>created</code>: the virtual marker has been created,</li>
+<li><code>marker_at_exit</code>: a marker of the road, real or virtual, is already less than 1 m from the exit: it is kept,</li>
+<li><code>unchanged</code>: the exit already has the expected abscissa,</li>
+<li><code>no_reference</code>: the entry or the exit has no reference,</li>
+<li><code>wrong_order</code>: the reference of the exit is before the reference of the entry, for example a road with markers
+  in the wrong order (see the <a href="../../user-guide/graph-checks/">check G11</a>),</li>
+<li><code>duplicate</code>: a marker with the same code and abscissa already exists for this road.</li>
+</ul>
+<p>The crossings are found with the previous and next edges of the roads: a road which arrives at the roundabout
+and leaves it without a link between the two edges is not processed (see the <a href="../../user-guide/graph-checks/">check G01</a>).</p>
 <h2 id="gps-tracks-from-a-gpx-file-to-the-road-references">GPS tracks: from a GPX file to the road references<a class="headerlink" href="#gps-tracks-from-a-gpx-file-to-the-road-references" title="Permanent link">#</a></h2>
 <p>A GPS track recorded on the road, for example with a smartphone and exported as a <strong>GPX file</strong>,
 is never exactly on the road graph edges: the GPS precision is usually between <strong>5 and 15 meters</strong>.</p>
