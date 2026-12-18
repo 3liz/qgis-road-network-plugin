@@ -159,6 +159,30 @@ must not be marked as not connected (see [Edges which must not be cut](#edges-wh
 otherwise they are not cut by the circle. Uncheck their field `no_intersection_cutting` and draw the circle again.
 You may have to refresh the map canvas to see the changes.
 
+### Keep the abscissas after the roundabout
+
+The edges inside the circle are deleted: the length of the crossing roads inside the roundabout is lost,
+and their **abscissas change** between the roundabout and the next marker
+(see [Impacts of the modifications on the references](#impacts-of-the-modifications-on-the-references)).
+
+A **virtual marker** created at the **exit** of the roundabout keeps the abscissas the road had before.
+Its abscissa is the abscissa of the entry plus the **straight line distance** between the entry and the exit.
+If a marker of the road is inside the circle, the abscissa of the exit continues from this marker.
+The **cumulative distances** do not change: they never count the parts of the road inside the roundabouts.
+
+These virtual markers are created by the database function `create_roundabout_virtual_markers`:
+
+* for the **new roundabouts**, automatically by the action `Finalize the roundabout`, if the setting
+  `road.graph.roundabout.virtual.markers` is `yes`. It is not set by default. A database administrator
+  can set it for all the users of the database, before they open the QGIS project:
+
+    ```sql
+    ALTER DATABASE my_database SET road.graph.roundabout.virtual.markers = 'yes';
+    ```
+
+* for the **existing roundabouts**, with the SQL function `create_all_roundabouts_virtual_markers`
+  (see [Useful functions](../database-guide/functions.md#roundabouts-virtual-markers-at-the-exits)).
+
 ## Edges which must not be cut
 
 By default, the database **trigger functions** keep the graph topology up to date while you edit:

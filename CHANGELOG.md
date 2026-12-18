@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+* **Roundabouts**: virtual markers at the exits of the roundabouts, to keep the abscissas the roads had before them
+
 ## 0.10.0 - 2026-12-17
 
 ### Summary

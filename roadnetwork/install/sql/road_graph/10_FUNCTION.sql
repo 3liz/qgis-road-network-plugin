@@ -4223,6 +4223,12 @@ BEGIN
         );
     END IF;
 
+    -- Create the virtual markers at the exits of the roads crossing the roundabout,
+    -- to keep the abscissas they had before the roundabout, if asked by the setting
+    IF road_graph.get_current_setting('road.graph.roundabout.virtual.markers', 'no') = 'yes' THEN
+        PERFORM road_graph.create_roundabout_virtual_markers(_road_code);
+    END IF;
+
     RETURN TRUE;
 
 END;
@@ -4235,6 +4241,8 @@ COMMENT ON FUNCTION road_graph.clean_digitized_roundabout(_road_code text) IS 'C
   (no_intersection_cutting), which are at another level, for example a road passing under the roundabout
 * remove the circle node added add 12 o''clock
 * add a marker for this roundabout if not already present
+* if the setting road.graph.roundabout.virtual.markers is yes, create a virtual marker at the exit
+  of each road crossing the roundabout, to keep its abscissas (see create_roundabout_virtual_markers)
 
 An exception is raised if the roundabout is not connected to any other road, for example when the edges
 crossing the circle are marked as not connected (no_intersection_cutting), and are therefore not cut by it.
@@ -4467,6 +4475,43 @@ The roads crossing the polygon of the editing session are copied, with all their
 The nodes without edge located inside the polygon are also copied.';
 
 
+-- create_all_roundabouts_virtual_markers(text[])
+CREATE FUNCTION road_graph.create_all_roundabouts_virtual_markers(_roundabout_codes text[] DEFAULT NULL::text[]) RETURNS TABLE(roundabout_code text, road_code text, entry_marker integer, entry_abscissa real, exit_marker integer, exit_abscissa real, length real, marker_id integer, marker_code integer, marker_abscissa real, status text)
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    crossing record;
+BEGIN
+    -- Process each road crossing each roundabout, in the order of the roads (cumulative length):
+    -- the abscissa of a roundabout entry depends on the virtual markers created upstream
+    FOR crossing IN
+        SELECT c.roundabout_code, c.road_code, min(c.entry_cumulative) AS entry_cumulative
+        FROM road_graph.get_roundabout_crossings(_roundabout_codes) AS c
+        GROUP BY c.roundabout_code, c.road_code
+        ORDER BY c.road_code, min(c.entry_cumulative), c.roundabout_code
+    LOOP
+        RETURN QUERY
+        SELECT v.*
+        FROM road_graph.create_roundabout_virtual_markers(crossing.roundabout_code, crossing.road_code) AS v
+        ;
+    END LOOP;
+
+    RETURN;
+END;
+$$;
+
+
+-- FUNCTION create_all_roundabouts_virtual_markers(_roundabout_codes text[])
+COMMENT ON FUNCTION road_graph.create_all_roundabouts_virtual_markers(_roundabout_codes text[]) IS 'Create the virtual markers at the exits of the roads crossing the given roundabouts,
+or all the roundabouts if the list is NULL (see create_roundabout_virtual_markers).
+
+The roads are processed one after the other, from upstream to downstream: the abscissa of a roundabout entry
+depends on the virtual markers created at the previous roundabouts of the road.
+
+It returns the lines of create_roundabout_virtual_markers for all the crossings.
+';
+
+
 -- create_queries_from_editing_session(integer)
 CREATE FUNCTION road_graph.create_queries_from_editing_session(_editing_session_id integer) RETURNS TABLE(sql_text text)
     LANGUAGE plpgsql
@@ -4554,6 +4599,161 @@ COMMENT ON FUNCTION road_graph.create_queries_from_editing_session(_editing_sess
 
 For each table, the objects are deleted, then updated, then inserted.
 The nodes used by edges which have not been copied into the editing session are not deleted.';
+
+
+-- create_roundabout_virtual_markers(text, text)
+CREATE FUNCTION road_graph.create_roundabout_virtual_markers(_roundabout_code text, _road_code text DEFAULT NULL::text) RETURNS TABLE(roundabout_code text, road_code text, entry_marker integer, entry_abscissa real, exit_marker integer, exit_abscissa real, length real, marker_id integer, marker_code integer, marker_abscissa real, status text)
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    -- Tolerance to compare two references
+    reference_tolerance real = 0.05;
+    -- Distance under which a marker is at the exit,
+    -- or the exit already has the expected abscissa
+    exit_tolerance real = 1.0;
+    crossing record;
+    entry_edge record;
+    exit_edge record;
+    gap_marker record;
+    entry_point geometry;
+    exit_point geometry;
+    new_marker_code integer;
+    new_marker_abscissa real;
+    new_marker_id integer;
+BEGIN
+    -- The roundabout must exist
+    IF NOT EXISTS (
+        SELECT 1
+        FROM road_graph.roads AS r
+        WHERE r.road_code = _roundabout_code
+        AND r.road_type = 'roundabout'
+    ) THEN
+        RAISE EXCEPTION 'The road % is not a roundabout', _roundabout_code;
+    END IF;
+
+    -- Crossings of the roundabout, in the order of the roads.
+    -- The references of the edges are read again at each crossing:
+    -- they are calculated again by the trigger of the marker created at the previous crossing
+    FOR crossing IN
+        SELECT c.*
+        FROM road_graph.get_roundabout_crossings(ARRAY[_roundabout_code]) AS c
+        WHERE _road_code IS NULL OR c.road_code = _road_code
+    LOOP
+        SELECT e.* INTO entry_edge FROM road_graph.edges AS e WHERE e.id = crossing.entry_edge_id;
+        SELECT e.* INTO exit_edge FROM road_graph.edges AS e WHERE e.id = crossing.exit_edge_id;
+        entry_point = ST_EndPoint(entry_edge.geom);
+        exit_point = ST_StartPoint(exit_edge.geom);
+
+        roundabout_code = _roundabout_code;
+        road_code = crossing.road_code;
+        entry_marker = entry_edge.end_marker;
+        entry_abscissa = entry_edge.end_abscissa;
+        exit_marker = exit_edge.start_marker;
+        exit_abscissa = exit_edge.start_abscissa;
+        -- Length of the road inside the roundabout: straight line between the entry and the exit
+        length = round(ST_Distance(entry_point, exit_point)::numeric, 2)::real;
+        marker_id = NULL;
+        marker_code = NULL;
+        marker_abscissa = NULL;
+        new_marker_code = NULL;
+
+        IF entry_marker IS NULL OR exit_marker IS NULL THEN
+            -- The entry or the exit has no reference
+            status = 'no_reference';
+        ELSIF EXISTS (
+            SELECT 1
+            FROM road_graph.markers AS m
+            WHERE m.road_code = crossing.road_code
+            AND ST_DWithin(m.geom, exit_point, exit_tolerance)
+        ) THEN
+            -- A marker of the road is already at the exit, real or virtual: it is kept
+            status = 'marker_at_exit';
+        ELSIF exit_marker = entry_marker AND abs(exit_abscissa - entry_abscissa) <= reference_tolerance THEN
+            -- No marker between the entry and the exit: the abscissa continues from the entry
+            new_marker_code = entry_marker;
+            new_marker_abscissa = entry_abscissa + length;
+        ELSIF exit_marker < entry_marker
+            OR (exit_marker = entry_marker AND exit_abscissa < entry_abscissa)
+        THEN
+            -- The exit reference is before the entry reference
+            status = 'wrong_order';
+        ELSE
+            -- A marker of the road is between the entry and the exit, for example inside the circle:
+            -- it gives the exit reference. The abscissa continues from this marker,
+            -- located along the straight line between the entry and the exit
+            SELECT m.code, m.abscissa, m.geom
+            INTO gap_marker
+            FROM road_graph.markers AS m
+            WHERE m.road_code = crossing.road_code
+            AND m.code = exit_marker
+            AND m.abscissa <= exit_abscissa + reference_tolerance
+            ORDER BY m.abscissa DESC
+            LIMIT 1
+            ;
+            IF gap_marker.code IS NULL THEN
+                status = 'no_reference';
+            ELSE
+                new_marker_code = gap_marker.code;
+                new_marker_abscissa = gap_marker.abscissa
+                    + length * (1 - ST_LineLocatePoint(ST_MakeLine(entry_point, exit_point), gap_marker.geom));
+            END IF;
+        END IF;
+
+        IF new_marker_code IS NOT NULL THEN
+            new_marker_abscissa = round(new_marker_abscissa::numeric, 2)::real;
+            marker_code = new_marker_code;
+            marker_abscissa = new_marker_abscissa;
+            IF exit_marker = new_marker_code AND abs(exit_abscissa - new_marker_abscissa) <= exit_tolerance THEN
+                -- The exit already has the expected reference:
+                -- marker at the exit, or virtual marker already created
+                status = 'unchanged';
+            ELSE
+                -- Create the virtual marker at the exit:
+                -- its trigger calculates again the references of the road
+                new_marker_id = NULL;
+                INSERT INTO road_graph.markers (road_code, code, abscissa, is_virtual, geom)
+                VALUES (crossing.road_code, new_marker_code, new_marker_abscissa, True, exit_point)
+                ON CONFLICT DO NOTHING
+                RETURNING id INTO new_marker_id
+                ;
+                marker_id = new_marker_id;
+                status = CASE WHEN new_marker_id IS NULL THEN 'duplicate' ELSE 'created' END;
+            END IF;
+        END IF;
+
+        RETURN NEXT;
+    END LOOP;
+
+    RETURN;
+END;
+$$;
+
+
+-- FUNCTION create_roundabout_virtual_markers(_roundabout_code text, _road_code text)
+COMMENT ON FUNCTION road_graph.create_roundabout_virtual_markers(_roundabout_code text, _road_code text) IS 'Create a virtual marker at the exit of each road crossing the given roundabout,
+to keep the abscissas the road had before the roundabout. If _road_code is given, only this road is processed.
+
+When a roundabout is created on a crossing, the edges inside its circle are deleted: the length of the road
+inside the roundabout is lost, and the abscissas change between the roundabout and the next marker.
+The virtual marker is created at the start node of the edge leaving the roundabout, with the code of the marker
+of the entry and the abscissa of the entry plus the straight line distance between the entry and the exit.
+If a marker of the road is between the entry and the exit, for example inside the circle,
+the abscissa continues from this marker, located along the straight line between the entry and the exit.
+The cumulative lengths do not change.
+
+Several roundabouts between two markers of a road must be processed from upstream to downstream:
+use create_all_roundabouts_virtual_markers to process several roundabouts.
+
+It returns a line per crossing road: the references of the entry and the exit before the change,
+the straight line distance, the created marker and the status:
+
+* created: the virtual marker has been created,
+* unchanged: the exit already has the expected reference, for example a marker at the exit,
+  or a virtual marker already created,
+* no_reference: the entry or the exit has no reference,
+* wrong_order: the exit reference is before the entry reference,
+* duplicate: a marker with the same code and abscissa already exists for this road.
+';
 
 
 -- drop_editing_session(integer)
@@ -8223,6 +8423,57 @@ $$;
 -- FUNCTION get_road_substring_from_references(_road_code text, _start_marker_code integer, _start_marker_abscissa real, _end_marker_code integer, _end_marker_abscissa real, _offset real, _side text, _from_first_edge_start boolean, _to_last_edge_end boolean)
 COMMENT ON FUNCTION road_graph.get_road_substring_from_references(_road_code text, _start_marker_code integer, _start_marker_abscissa real, _end_marker_code integer, _end_marker_abscissa real, _offset real, _side text, _from_first_edge_start boolean, _to_last_edge_end boolean) IS 'Returns a JSON object with the given references and the geometry of the built linestring. The produced multilinestring geometry has been reordered based on the graph if it contains more than one part.
 The parameters _from_first_edge_start & _to_last_edge_end allows to respectively add the edge under the result linestring start point & the edge under the result linestring end point.';
+
+
+-- get_roundabout_crossings(text[])
+CREATE FUNCTION road_graph.get_roundabout_crossings(_roundabout_codes text[] DEFAULT NULL::text[]) RETURNS TABLE(roundabout_code text, road_code text, entry_edge_id integer, exit_edge_id integer, entry_cumulative real)
+    LANGUAGE sql STABLE
+    AS $$
+    WITH
+    -- Nodes of the roundabouts
+    roundabout_nodes AS (
+        SELECT DISTINCT r.road_code AS roundabout_code, n.node_id
+        FROM road_graph.roads AS r
+        JOIN road_graph.edges AS e
+            ON e.road_code = r.road_code
+        CROSS JOIN LATERAL (VALUES (e.start_node), (e.end_node)) AS n(node_id)
+        WHERE r.road_type = 'roundabout'
+        AND (_roundabout_codes IS NULL OR r.road_code = ANY(_roundabout_codes))
+    )
+    -- Edges arriving at a roundabout node, whose next edge leaves the same roundabout from another node
+    SELECT
+        rn_in.roundabout_code, a.road_code,
+        a.id AS entry_edge_id, b.id AS exit_edge_id,
+        a.end_cumulative AS entry_cumulative
+    FROM road_graph.edges AS a
+    JOIN road_graph.roads AS r
+        ON r.road_code = a.road_code
+        AND r.road_type != 'roundabout'
+    JOIN roundabout_nodes AS rn_in
+        ON rn_in.node_id = a.end_node
+    JOIN road_graph.edges AS b
+        ON b.id = a.next_edge_id
+        AND b.road_code = a.road_code
+        AND b.start_node != a.end_node
+    JOIN roundabout_nodes AS rn_out
+        ON rn_out.node_id = b.start_node
+        AND rn_out.roundabout_code = rn_in.roundabout_code
+    ORDER BY a.road_code, a.end_cumulative, a.id
+    ;
+$$;
+
+
+-- FUNCTION get_roundabout_crossings(_roundabout_codes text[])
+COMMENT ON FUNCTION road_graph.get_roundabout_crossings(_roundabout_codes text[]) IS 'Get the roads crossing the given roundabouts, or all the roundabouts if the list is NULL.
+
+A road crosses a roundabout when one of its edges ends at a node of the roundabout,
+and its next edge starts at another node of the same roundabout.
+The roads which only start or end at the roundabout are not returned,
+nor the crossings whose edges are not linked (previous and next edges).
+
+It returns the roundabout code, the road code, the edge arriving at the roundabout (entry),
+the edge leaving it (exit) and the cumulative length at the entry, ordered by road and cumulative length.
+';
 
 
 -- get_snapped_line_from_track(geometry, real, real, real)

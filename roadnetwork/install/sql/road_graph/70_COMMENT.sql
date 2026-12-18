@@ -380,6 +380,8 @@ COMMENT ON FUNCTION road_graph.clean_digitized_roundabout(_road_code text) IS 'C
   (no_intersection_cutting), which are at another level, for example a road passing under the roundabout
 * remove the circle node added add 12 o''clock
 * add a marker for this roundabout if not already present
+* if the setting road.graph.roundabout.virtual.markers is yes, create a virtual marker at the exit
+  of each road crossing the roundabout, to keep its abscissas (see create_roundabout_virtual_markers)
 
 An exception is raised if the roundabout is not connected to any other road, for example when the edges
 crossing the circle are marked as not connected (no_intersection_cutting), and are therefore not cut by it.
@@ -393,11 +395,49 @@ The roads crossing the polygon of the editing session are copied, with all their
 The nodes without edge located inside the polygon are also copied.';
 
 
+-- FUNCTION create_all_roundabouts_virtual_markers(_roundabout_codes text[])
+COMMENT ON FUNCTION road_graph.create_all_roundabouts_virtual_markers(_roundabout_codes text[]) IS 'Create the virtual markers at the exits of the roads crossing the given roundabouts,
+or all the roundabouts if the list is NULL (see create_roundabout_virtual_markers).
+
+The roads are processed one after the other, from upstream to downstream: the abscissa of a roundabout entry
+depends on the virtual markers created at the previous roundabouts of the road.
+
+It returns the lines of create_roundabout_virtual_markers for all the crossings.
+';
+
+
 -- FUNCTION create_queries_from_editing_session(_editing_session_id integer)
 COMMENT ON FUNCTION road_graph.create_queries_from_editing_session(_editing_session_id integer) IS 'Build SQL queries to run from the editing_sessions.logged_ids column content for the given editing session.
 
 For each table, the objects are deleted, then updated, then inserted.
 The nodes used by edges which have not been copied into the editing session are not deleted.';
+
+
+-- FUNCTION create_roundabout_virtual_markers(_roundabout_code text, _road_code text)
+COMMENT ON FUNCTION road_graph.create_roundabout_virtual_markers(_roundabout_code text, _road_code text) IS 'Create a virtual marker at the exit of each road crossing the given roundabout,
+to keep the abscissas the road had before the roundabout. If _road_code is given, only this road is processed.
+
+When a roundabout is created on a crossing, the edges inside its circle are deleted: the length of the road
+inside the roundabout is lost, and the abscissas change between the roundabout and the next marker.
+The virtual marker is created at the start node of the edge leaving the roundabout, with the code of the marker
+of the entry and the abscissa of the entry plus the straight line distance between the entry and the exit.
+If a marker of the road is between the entry and the exit, for example inside the circle,
+the abscissa continues from this marker, located along the straight line between the entry and the exit.
+The cumulative lengths do not change.
+
+Several roundabouts between two markers of a road must be processed from upstream to downstream:
+use create_all_roundabouts_virtual_markers to process several roundabouts.
+
+It returns a line per crossing road: the references of the entry and the exit before the change,
+the straight line distance, the created marker and the status:
+
+* created: the virtual marker has been created,
+* unchanged: the exit already has the expected reference, for example a marker at the exit,
+  or a virtual marker already created,
+* no_reference: the entry or the exit has no reference,
+* wrong_order: the exit reference is before the entry reference,
+* duplicate: a marker with the same code and abscissa already exists for this road.
+';
 
 
 -- FUNCTION drop_editing_session(_editing_session_id integer)
@@ -751,6 +791,19 @@ It returns the id of the edge, or NULL if none of the given edges starts at the 
 -- FUNCTION get_road_substring_from_references(_road_code text, _start_marker_code integer, _start_marker_abscissa real, _end_marker_code integer, _end_marker_abscissa real, _offset real, _side text, _from_first_edge_start boolean, _to_last_edge_end boolean)
 COMMENT ON FUNCTION road_graph.get_road_substring_from_references(_road_code text, _start_marker_code integer, _start_marker_abscissa real, _end_marker_code integer, _end_marker_abscissa real, _offset real, _side text, _from_first_edge_start boolean, _to_last_edge_end boolean) IS 'Returns a JSON object with the given references and the geometry of the built linestring. The produced multilinestring geometry has been reordered based on the graph if it contains more than one part.
 The parameters _from_first_edge_start & _to_last_edge_end allows to respectively add the edge under the result linestring start point & the edge under the result linestring end point.';
+
+
+-- FUNCTION get_roundabout_crossings(_roundabout_codes text[])
+COMMENT ON FUNCTION road_graph.get_roundabout_crossings(_roundabout_codes text[]) IS 'Get the roads crossing the given roundabouts, or all the roundabouts if the list is NULL.
+
+A road crosses a roundabout when one of its edges ends at a node of the roundabout,
+and its next edge starts at another node of the same roundabout.
+The roads which only start or end at the roundabout are not returned,
+nor the crossings whose edges are not linked (previous and next edges).
+
+It returns the roundabout code, the road code, the edge arriving at the roundabout (entry),
+the edge leaving it (exit) and the cumulative length at the entry, ordered by road and cumulative length.
+';
 
 
 -- FUNCTION get_snapped_line_from_track(_track geometry, _densify_distance real, _max_distance real, _road_change_penalty real)

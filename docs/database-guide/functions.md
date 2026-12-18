@@ -129,6 +129,52 @@ They are described in the page [Managed objects](../user-guide/managed-objects.m
 | `add_managed_objects_triggers` | [Create the triggers calculating the references automatically](../user-guide/managed-objects.md#automatic-calculation-of-the-references) |
 | `get_editing_session_impacts` | Get the impacts of an editing session on the roads, used by the merge to [update only the impacted objects](../user-guide/managed-objects.md#update-rules) |
 
+## Roundabouts: virtual markers at the exits
+
+When a roundabout is created on an existing crossing, the length of the crossing roads inside the circle is lost,
+and their abscissas change between the roundabout and the next marker. A **virtual marker** at the **exit**
+of the roundabout keeps the abscissas the road had before
+(see [Keep the abscissas after the roundabout](../user-guide/graph-editing.md#keep-the-abscissas-after-the-roundabout)).
+
+| Function | Usage |
+|----------|-------|
+| `get_roundabout_crossings(_roundabout_codes)` | Roads crossing the given roundabouts (all of them if `NULL`), with the edges of the entry and the exit |
+| `create_roundabout_virtual_markers(_roundabout_code, _road_code)` | Virtual markers at the exits of one roundabout, for all the crossing roads or only the given road |
+| `create_all_roundabouts_virtual_markers(_roundabout_codes)` | Virtual markers at the exits of the given roundabouts (all of them if `NULL`) |
+
+Several roundabouts between two markers of a road must be processed **from upstream to downstream**:
+the abscissa of the entry of a roundabout depends on the virtual markers of the previous ones.
+The function `create_all_roundabouts_virtual_markers` processes them in the order of each road,
+whatever the order of the given list. Running it again does not create other markers.
+
+Run it in the schema of an **editing session** whose polygon covers the roundabouts,
+then merge the session: the managed objects are updated by the merge.
+
+```sql
+-- Preview the result, without keeping the markers
+BEGIN;
+SELECT * FROM road_graph_editing.create_all_roundabouts_virtual_markers(NULL);
+ROLLBACK;
+
+-- Create the markers for two roundabouts
+SELECT road_code, marker_code, marker_abscissa, status
+FROM road_graph_editing.create_all_roundabouts_virtual_markers(ARRAY['GIR_D40_D80', 'GIR_D613_D152-1']);
+```
+
+The functions return a line per road crossing a roundabout: the references of the entry and the exit before the change,
+the straight line distance between them (`length`), the created marker and the `status`:
+
+* `created`: the virtual marker has been created,
+* `marker_at_exit`: a marker of the road, real or virtual, is already less than 1 m from the exit: it is kept,
+* `unchanged`: the exit already has the expected abscissa,
+* `no_reference`: the entry or the exit has no reference,
+* `wrong_order`: the reference of the exit is before the reference of the entry, for example a road with markers
+  in the wrong order (see the [check G11](../user-guide/graph-checks.md)),
+* `duplicate`: a marker with the same code and abscissa already exists for this road.
+
+The crossings are found with the previous and next edges of the roads: a road which arrives at the roundabout
+and leaves it without a link between the two edges is not processed (see the [check G01](../user-guide/graph-checks.md)).
+
 ## GPS tracks: from a GPX file to the road references
 
 A GPS track recorded on the road, for example with a smartphone and exported as a **GPX file**,

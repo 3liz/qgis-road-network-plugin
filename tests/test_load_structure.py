@@ -1413,6 +1413,144 @@ def test_roundabout_not_connected(rollback_db_connection: psycopg.Connection):
         cursor.execute("SELECT road_graph.clean_digitized_roundabout('R002')")
 
 
+def test_roundabouts_virtual_markers(rollback_db_connection: psycopg.Connection):
+    """Two roundabouts created on the road D138 between the same markers: the virtual markers created
+    at their exits keep the abscissas the road had before the roundabouts.
+    The roundabouts are processed in the order of the road, whatever the order of the given list.
+    The changes are rolled back at the end of the test."""
+    cursor = rollback_db_connection.cursor()
+
+    # Points of the road D138 at the abscissas 400 and 600 of the marker 8 (roundabouts),
+    # and 800 (point after the roundabouts, before the next marker)
+    cursor.execute("""
+        CREATE TEMPORARY TABLE test_points ON COMMIT DROP AS
+        SELECT
+            v.abscissa,
+            ST_SetSRID(
+                ST_GeomFromGeoJSON(
+                    road_graph.get_road_point_from_reference('D138', 8, v.abscissa, 0, 'right')->'geom'
+                ),
+                2154
+            ) AS geom
+        FROM (VALUES (400::real), (600::real), (800::real)) AS v(abscissa)
+    """)
+
+    # Roundabouts around the points 400 and 600
+    cursor.execute("""
+        INSERT INTO road_graph.roads (road_code, road_type, road_class)
+        VALUES ('R005', 'roundabout', 'Départementale'), ('R006', 'roundabout', 'Départementale')
+    """)
+    cursor.execute("""
+        INSERT INTO road_graph.edges (road_code, geom)
+        SELECT v.road_code, ST_ExteriorRing(ST_Buffer(p.geom, v.radius))
+        FROM test_points AS p
+        JOIN (VALUES ('R005', 400::real, 15), ('R006', 600::real, 20)) AS v(road_code, abscissa, radius)
+            ON v.abscissa = p.abscissa
+        ORDER BY v.road_code
+    """)
+    cursor.execute("SELECT road_graph.clean_digitized_roundabout('R005')")
+    cursor.execute("SELECT road_graph.clean_digitized_roundabout('R006')")
+
+    # The length of the road inside the roundabouts is lost: about 70 m
+    sql_reference = """
+        SELECT
+            (r.ref->>'marker_code')::integer,
+            (r.ref->>'abscissa')::real,
+            (r.ref->>'cumulative')::real
+        FROM test_points AS p
+        CROSS JOIN LATERAL (SELECT road_graph.get_reference_from_point(p.geom, 'D138') AS ref) AS r
+        WHERE p.abscissa = 800
+    """
+    cursor.execute(sql_reference)
+    assert fetch_one(cursor) == (8, 730.03, 8744.69)
+
+    # Virtual markers at the exits, the list being given from downstream to upstream
+    sql = """
+        SELECT
+            roundabout_code, road_code, entry_marker, entry_abscissa, length,
+            marker_code, marker_abscissa, status, marker_id IS NOT NULL
+        FROM road_graph.create_all_roundabouts_virtual_markers(ARRAY['R006', 'R005'])
+    """
+    cursor.execute(sql)
+    assert cursor.fetchall() == [
+        ("R005", "D138", 8, 385.01, 30.0, 8, 415.01, "created", True),
+        ("R006", "D138", 8, 579.98, 39.83, 8, 619.81, "created", True),
+    ]
+
+    # The created markers are virtual, at the start of the edges leaving the roundabouts
+    cursor.execute("""
+        SELECT m.code, m.abscissa, m.is_virtual, e.start_marker, e.start_abscissa
+        FROM road_graph.markers AS m
+        JOIN road_graph.edges AS e
+            ON e.road_code = m.road_code
+            AND ST_Equals(ST_StartPoint(e.geom), m.geom)
+        WHERE m.road_code = 'D138'
+        AND m.code = 8
+        AND m.abscissa IN (415.01, 619.81)
+        ORDER BY m.abscissa
+    """)
+    assert cursor.fetchall() == [(8, 415.01, True, 8, 415.01), (8, 619.81, True, 8, 619.81)]
+
+    # The point after the roundabouts gets back its abscissa (straight line inside the roundabouts),
+    # and its cumulative length does not change
+    cursor.execute(sql_reference)
+    assert fetch_one(cursor) == (8, 799.87, 8744.69)
+
+    # Nothing to do the second time: the markers are at the exits
+    cursor.execute("""
+        SELECT roundabout_code, status
+        FROM road_graph.create_all_roundabouts_virtual_markers(ARRAY['R005', 'R006'])
+    """)
+    assert cursor.fetchall() == [("R005", "marker_at_exit"), ("R006", "marker_at_exit")]
+
+    # A road which is not a roundabout is refused
+    with pytest.raises(psycopg.errors.RaiseException, match="The road D138 is not a roundabout"):
+        cursor.execute("SELECT * FROM road_graph.create_roundabout_virtual_markers('D138')")
+
+
+def test_roundabout_virtual_markers_with_marker_inside(rollback_db_connection: psycopg.Connection):
+    """With the setting road.graph.roundabout.virtual.markers, finalizing a roundabout creates
+    the virtual markers at the exits of the roads crossing it. The roads D138 and D152 have a virtual marker
+    at their crossing, inside the roundabout: the abscissa of the exit continues from this marker.
+    The changes are rolled back at the end of the test."""
+    cursor = rollback_db_connection.cursor()
+
+    # Roundabout around the crossing of the roads D138 and D152, at the marker 8 of D138, abscissa 981
+    cursor.execute("""
+        INSERT INTO road_graph.roads (road_code, road_type, road_class)
+        VALUES ('R007', 'roundabout', 'Départementale')
+    """)
+    cursor.execute("""
+        INSERT INTO road_graph.edges (road_code, geom)
+        SELECT 'R007', ST_ExteriorRing(ST_Buffer(geom, 15))
+        FROM road_graph.markers
+        WHERE road_code = 'D138' AND code = 8 AND abscissa = 981
+    """)
+    cursor.execute("SET LOCAL road.graph.roundabout.virtual.markers = 'yes'")
+    cursor.execute("SELECT road_graph.clean_digitized_roundabout('R007')")
+    assert fetch_one(cursor)[0] is True
+
+    # References of the entries and exits: the exits start after the markers inside the roundabout
+    cursor.execute("""
+        SELECT
+            c.road_code, a.end_marker, a.end_abscissa, b.start_marker, b.start_abscissa,
+            m.code, m.abscissa, m.is_virtual
+        FROM road_graph.get_roundabout_crossings(ARRAY['R007']) AS c
+        JOIN road_graph.edges AS a
+            ON a.id = c.entry_edge_id
+        JOIN road_graph.edges AS b
+            ON b.id = c.exit_edge_id
+        LEFT JOIN road_graph.markers AS m
+            ON m.road_code = c.road_code
+            AND ST_Equals(m.geom, ST_StartPoint(b.geom))
+        ORDER BY c.road_code
+    """)
+    assert cursor.fetchall() == [
+        ("D138", 8, 965.88, 8, 995.82, 8, 995.82, True),
+        ("D152", 8, 977.09, 8, 1006.91, 8, 1006.91, True),
+    ]
+
+
 def test_move_road_marker():
     """Move a marker and see if the edges are correctly updated."""
 
